@@ -1,0 +1,87 @@
+name: Volatility Basket VI — Nautilus Native Fill Bootstrap
+
+on:
+  push:
+    branches: ["codex/volatility-basket-vi-nautilus-env"]
+    paths:
+      - "research/volatility_basket_vi_native_gate.py"
+      - "research/build_xauusd_github_bidask_catalog.py"
+      - ".github/workflows/volatility-basket-vi-nautilus.yml"
+  workflow_dispatch:
+    inputs:
+      experiment_id:
+        description: "Unique immutable experiment ID"
+        required: true
+        default: "vbvi-native-fill-bootstrap"
+      start:
+        description: "UTC start date inclusive; use archived raw QuoteTicks"
+        required: true
+        default: "2026-10-19"
+      days:
+        description: "Bootstrap calendar days only; not the 90-business-day research corpus"
+        required: true
+        default: "5"
+      allow_public_archive:
+        description: "I independently confirmed permission to use the public archive"
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+env:
+  PYTHONPATH: ${{ github.workspace }}
+  NAUTILUS_VERSION: "1.230.0"
+  RAW_CATALOG: catalog/raw_bidask
+  EXPERIMENT_ID: ${{ github.event_name == 'workflow_dispatch' && inputs.experiment_id || format('vbvi-native-fill-bootstrap-{0}', github.run_id) }}
+  RAW_START: ${{ github.event_name == 'workflow_dispatch' && inputs.start || '2026-10-19' }}
+  RAW_DAYS: ${{ github.event_name == 'workflow_dispatch' && inputs.days || '5' }}
+  ALLOW_PUBLIC_ARCHIVE: ${{ github.event_name == 'workflow_dispatch' && inputs.allow_public_archive || 'true' }}
+  FACTORY_EVIDENCE: results/volatility-basket-vi/${{ github.event_name == 'workflow_dispatch' && inputs.experiment_id || format('vbvi-native-fill-bootstrap-{0}', github.run_id) }}
+
+jobs:
+  native-fill-contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Record permission and validate bootstrap contract
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "${ALLOW_PUBLIC_ARCHIVE}" = "true" || { echo "BLOCKED_UNVERIFIED_LICENSE"; exit 78; }
+          test "${RAW_DAYS}" -ge 1 || { echo "BLOCKED_DAYS_LT_1"; exit 79; }
+          mkdir -p "${FACTORY_EVIDENCE}"
+          printf '%s\n' \
+            "run_id=${GITHUB_RUN_ID}" \
+            "git_sha=${GITHUB_SHA}" \
+            "experiment_id=${EXPERIMENT_ID}" \
+            "raw_start=${RAW_START}" \
+            "raw_days=${RAW_DAYS}" \
+            "purpose=native-fill-environment-bootstrap-not-90-business-day-research" \
+            "license_confirmation=user-confirmed-2026-12-03" > "${FACTORY_EVIDENCE}/run_identity.txt"
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: Install pinned NautilusTrader
+        run: python -m pip install "nautilus_trader==${NAUTILUS_VERSION}"
+      - name: Materialize archived XAUUSD raw Bid/Ask catalog
+        shell: bash
+        run: |
+          set -euo pipefail
+          python research/build_xauusd_github_bidask_catalog.py --start "${RAW_START}" --days "${RAW_DAYS}" --catalog "${RAW_CATALOG}"
+          python research/raw_bidask_catalog_guard.py --catalog "${RAW_CATALOG}" --symbols XAUUSD
+          cp "${RAW_CATALOG}/catalog_manifest.json" "${FACTORY_EVIDENCE}/catalog_manifest.json"
+      - name: Run native-fill contract
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m research.volatility_basket_vi_native_gate --catalog "${RAW_CATALOG}" --experiment-id "${EXPERIMENT_ID}"
+      - name: Upload immutable evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: volatility-basket-vi-${{ env.EXPERIMENT_ID }}
+          path: results/volatility-basket-vi/${{ env.EXPERIMENT_ID }}/
+          if-no-files-found: error
+          retention-days: 90

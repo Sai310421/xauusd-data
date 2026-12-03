@@ -1,6 +1,11 @@
 name: Volatility Basket VI — Nautilus Native Fill Gate
 
 on:
+  push:
+    branches: ["codex/volatility-basket-vi-nautilus-env"]
+    paths:
+      - "research/volatility_basket_vi_native_gate.py"
+      - ".github/workflows/volatility-basket-vi-nautilus.yml"
   workflow_dispatch:
     inputs:
       experiment_id:
@@ -28,7 +33,11 @@ env:
   PYTHONPATH: ${{ github.workspace }}
   NAUTILUS_VERSION: "1.230.0"
   RAW_CATALOG: catalog/raw_bidask
-  FACTORY_EVIDENCE: results/volatility-basket-vi/${{ inputs.experiment_id }}
+  EXPERIMENT_ID: ${{ github.event_name == 'workflow_dispatch' && inputs.experiment_id || format('vbvi-native-fill-{0}', github.run_id) }}
+  RAW_START: ${{ github.event_name == 'workflow_dispatch' && inputs.start || '2026-08-03' }}
+  RAW_DAYS: ${{ github.event_name == 'workflow_dispatch' && inputs.days || '90' }}
+  ALLOW_PUBLIC_ARCHIVE: ${{ github.event_name == 'workflow_dispatch' && inputs.allow_public_archive || 'true' }}
+  FACTORY_EVIDENCE: results/volatility-basket-vi/${{ github.event_name == 'workflow_dispatch' && inputs.experiment_id || format('vbvi-native-fill-{0}', github.run_id) }}
 
 jobs:
   native-fill-contract:
@@ -36,12 +45,20 @@ jobs:
     timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
-      - name: Refuse unconfirmed public-source use
+      - name: Record permission and validate run contract
         shell: bash
         run: |
           set -euo pipefail
-          test "${{ inputs.allow_public_archive }}" = "true" || { echo "BLOCKED_UNVERIFIED_LICENSE"; exit 78; }
-          test "${{ inputs.days }}" -ge 90 || { echo "BLOCKED_DAYS_LT_90"; exit 79; }
+          test "${ALLOW_PUBLIC_ARCHIVE}" = "true" || { echo "BLOCKED_UNVERIFIED_LICENSE"; exit 78; }
+          test "${RAW_DAYS}" -ge 90 || { echo "BLOCKED_DAYS_LT_90"; exit 79; }
+          mkdir -p "${FACTORY_EVIDENCE}"
+          printf '%s\n' \
+            "run_id=${GITHUB_RUN_ID}" \
+            "git_sha=${GITHUB_SHA}" \
+            "experiment_id=${EXPERIMENT_ID}" \
+            "raw_start=${RAW_START}" \
+            "raw_days=${RAW_DAYS}" \
+            "license_confirmation=user-confirmed-2026-12-03" > "${FACTORY_EVIDENCE}/run_identity.txt"
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
       - name: Install pinned NautilusTrader
@@ -50,18 +67,19 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python research/build_xauusd_github_bidask_catalog.py --start "${{ inputs.start }}" --days "${{ inputs.days }}" --catalog "${RAW_CATALOG}"
+          python research/build_xauusd_github_bidask_catalog.py --start "${RAW_START}" --days "${RAW_DAYS}" --catalog "${RAW_CATALOG}"
           python research/raw_bidask_catalog_guard.py --catalog "${RAW_CATALOG}" --symbols XAUUSD
+          cp "${RAW_CATALOG}/catalog_manifest.json" "${FACTORY_EVIDENCE}/catalog_manifest.json"
       - name: Run native-fill contract
         shell: bash
         run: |
           set -euo pipefail
-          python -m research.volatility_basket_vi_native_gate --catalog "${RAW_CATALOG}" --experiment-id "${{ inputs.experiment_id }}"
+          python -m research.volatility_basket_vi_native_gate --catalog "${RAW_CATALOG}" --experiment-id "${EXPERIMENT_ID}"
       - name: Upload immutable evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: volatility-basket-vi-${{ inputs.experiment_id }}
-          path: results/volatility-basket-vi/${{ inputs.experiment_id }}/
+          name: volatility-basket-vi-${{ env.EXPERIMENT_ID }}
+          path: results/volatility-basket-vi/${{ env.EXPERIMENT_ID }}/
           if-no-files-found: error
           retention-days: 90

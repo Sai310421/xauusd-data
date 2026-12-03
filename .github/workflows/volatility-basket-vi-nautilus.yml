@@ -5,6 +5,7 @@ on:
     branches: ["codex/volatility-basket-vi-nautilus-env"]
     paths:
       - "research/volatility_basket_vi_native_gate.py"
+      - "research/build_xauusd_github_bidask_catalog.py"
       - ".github/workflows/volatility-basket-vi-nautilus.yml"
   workflow_dispatch:
     inputs:

@@ -3,6 +3,10 @@
 This is deliberately an execution-environment contract, not a profitability
 backtest. It proves that a real Nautilus simulated market order is filled from
 QuoteTicks before the VI-only basket policy is permitted to report a KPI.
+
+The imported Dukascopy catalog instrument is configured in whole native units.
+This probe therefore uses one native unit; it does not claim Exness 0.01-lot
+contract or margin parity. That broker-specific adapter is a later gate.
 """
 from __future__ import annotations
 import argparse, json
@@ -22,6 +26,7 @@ from nautilus_trader.trading.strategy import Strategy
 from research.nautilus_catalog_compat import query_quote_ticks_compat, select_instrument_compat, validate_raw_quote_ticks
 
 SIM = Venue("SIM")
+PROBE_NATIVE_UNITS = Decimal("1")
 
 class ProbeConfig(StrategyConfig, frozen=True):
     instrument_id: object
@@ -70,7 +75,7 @@ def main():
         base_currency=USD, starting_balances=[Money(1000, USD)], default_leverage=Decimal("2000"))
     engine.add_instrument(inst)
     engine.add_data(ticks)
-    probe=NativeFillProbe(ProbeConfig(instrument_id=inst.id, quantity=Decimal("0.01")))
+    probe=NativeFillProbe(ProbeConfig(instrument_id=inst.id, quantity=PROBE_NATIVE_UNITS))
     engine.add_strategy(probe)
     engine.run()
     orders=engine.trader.generate_orders_report()
@@ -83,6 +88,8 @@ def main():
       "nautilus_version":getattr(nautilus_trader,"__version__","unknown"),"raw_quote_ticks":raw,
       "ticks_replayed":len(ticks),"ticks_seen_by_probe":probe.ticks,"orders_report_rows":len(orders),
       "positions_report_rows":len(positions),"submitted":probe.submitted,"close_sent":probe.close_sent,
+      "probe_quantity_native_units":str(PROBE_NATIVE_UNITS),
+      "exness_0_01_lot_parity_verified":False,
       "pass":bool(probe.submitted and probe.close_sent and len(orders)>0)}
     (out/"native_fill_contract.json").write_text(json.dumps(result,indent=2),encoding="utf-8")
     engine.dispose()

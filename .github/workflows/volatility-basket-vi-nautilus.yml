@@ -1,0 +1,67 @@
+name: Volatility Basket VI — Nautilus Native Fill Gate
+
+on:
+  workflow_dispatch:
+    inputs:
+      experiment_id:
+        description: "Unique immutable experiment ID"
+        required: true
+        default: "vbvi-native-fill"
+      start:
+        description: "UTC start date inclusive"
+        required: true
+        default: "2026-08-03"
+      days:
+        description: "Calendar days; 90 or more for research catalog"
+        required: true
+        default: "90"
+      allow_public_archive:
+        description: "I independently confirmed permission to use the public archive"
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+env:
+  PYTHONPATH: ${{ github.workspace }}
+  NAUTILUS_VERSION: "1.230.0"
+  RAW_CATALOG: catalog/raw_bidask
+  FACTORY_EVIDENCE: results/volatility-basket-vi/${{ inputs.experiment_id }}
+
+jobs:
+  native-fill-contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - name: Refuse unconfirmed public-source use
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "${{ inputs.allow_public_archive }}" = "true" || { echo "BLOCKED_UNVERIFIED_LICENSE"; exit 78; }
+          test "${{ inputs.days }}" -ge 90 || { echo "BLOCKED_DAYS_LT_90"; exit 79; }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: Install pinned NautilusTrader
+        run: python -m pip install "nautilus_trader==${NAUTILUS_VERSION}"
+      - name: Materialize XAUUSD raw Bid/Ask catalog
+        shell: bash
+        run: |
+          set -euo pipefail
+          python research/build_xauusd_github_bidask_catalog.py --start "${{ inputs.start }}" --days "${{ inputs.days }}" --catalog "${RAW_CATALOG}"
+          python research/raw_bidask_catalog_guard.py --catalog "${RAW_CATALOG}" --symbols XAUUSD
+      - name: Run native-fill contract
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m research.volatility_basket_vi_native_gate --catalog "${RAW_CATALOG}" --experiment-id "${{ inputs.experiment_id }}"
+      - name: Upload immutable evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: volatility-basket-vi-${{ inputs.experiment_id }}
+          path: results/volatility-basket-vi/${{ inputs.experiment_id }}/
+          if-no-files-found: error
+          retention-days: 90

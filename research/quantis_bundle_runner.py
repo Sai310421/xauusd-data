@@ -43,5 +43,8 @@ def main():
   "symbol":c["symbol"],"timeframe":c["timeframe"],"raw_event_count":len(raw),"observed_utc_trading_days":observed,
   "strategy_sha256":c["strategy_sha256"],"catalog_identity":[x.get("catalog_sha256") for x in mans],
   "compiler_profile":c.get("compiler_profile"),"runtime_audit":getattr(strategy,"audit",{}),"trades":getattr(strategy,"trade_audit",[])}
+ trades=out["trades"];out["order_count"]=out["runtime_audit"].get("orders_submitted",0);out["fill_count"]=out["runtime_audit"].get("fills",0);out["trade_count"]=len(trades)
+ out["total_cost"]=sum(float(x.get("commission",0))+float(x.get("slippage",0))+float(x.get("swap",0)) for x in trades)
+ out["cost_model"]={"spread":"RAW_BIDASK_NATIVE","commission_per_lot_side":12.0,"slippage":"ACTUAL_FILL_MINUS_TRIGGER_TOUCH","swap":"0_ONLY_WHEN_NO_ROLLOVER;OTHERWISE_BLOCK","rebates_in_performance":False}
  p=Path(a.result);p.parent.mkdir(parents=True,exist_ok=True);p.write_text(json.dumps(out,indent=2));print(json.dumps(out,indent=2))
 if __name__=="__main__":main()

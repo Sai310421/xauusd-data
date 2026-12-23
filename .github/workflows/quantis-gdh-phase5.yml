@@ -8,9 +8,6 @@ on:
     branches: [main]
     paths:
       - 'bt_requests/quantis_gdh_phase5.request'
-concurrency:
-  group: quantis-gdh-full-e2e
-  cancel-in-progress: true
 permissions:
   contents: read
   actions: read
@@ -19,6 +16,9 @@ env:
 jobs:
   full-e2e:
     if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    concurrency:
+      group: quantis-gdh-full-e2e-execution
+      cancel-in-progress: false
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     steps:

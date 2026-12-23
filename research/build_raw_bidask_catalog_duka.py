@@ -208,6 +208,8 @@ def main() -> None:
                 for fut in as_completed(futs):
                     r, status = fut.result()
                     print(f"HEARTBEAT {symbol} {futs[fut].isoformat()} status={status} ticks={len(r)}", flush=True)
+                    if status == 200 and len(r)==0:
+                        raise RuntimeError(f"OPEN_HOUR_ZERO_QUOTES:{symbol}:{futs[fut]}")
                     if status not in (200, "SCHEDULED_CLOSED"):
                         raise RuntimeError(f"UNRESOLVED_HOUR {symbol} {futs[fut]} status={status}")
                     hourly_coverage.append({"hour":futs[fut].isoformat(),"status":status,"ticks":len(r)})
@@ -225,6 +227,7 @@ def main() -> None:
             df = df.set_index('datetime')
             ticks = wrangler.process(df)
             day_count=len(ticks) if ticks is not None else 0
+            if day_count!=len(rows):raise RuntimeError("QUOTE_TICK_LOSS_DURING_WRANGLING:"+str(day.date())+":"+str(len(rows))+":"+str(day_count))
             if day_count:
                 checkpoint_path.write_text(json.dumps({"status":"WRITING","day":str(day.date())}))
                 catalog.write_data(ticks)

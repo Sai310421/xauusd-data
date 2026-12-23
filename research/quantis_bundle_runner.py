@@ -1,38 +1,47 @@
-"""Generic QUANTIS bundle runner for xauusd-data.
-Consumes a Phase-4 bundle and the repository-local Raw Bid/Ask catalog.
+"""QUANTIS generated-strategy Nautilus Raw Bid/Ask runner.
+Primary evidence comes from the compiled strategy executed by Nautilus, never the reference oracle.
 """
 from __future__ import annotations
 import argparse,hashlib,importlib.util,json
+from decimal import Decimal
 from pathlib import Path
+import nautilus_trader
 from nautilus_trader.backtest.engine import BacktestEngine,BacktestEngineConfig
-from nautilus_trader.config import LoggingConfig
+from nautilus_trader.config import LoggingConfig,RiskEngineConfig
 from nautilus_trader.model.data import QuoteTick
-from nautilus_trader.model.identifiers import Venue,InstrumentId
-from nautilus_trader.model.objects import Money
+from nautilus_trader.model.objects import Money,Quantity
 from nautilus_trader.model.currencies import USD
-from nautilus_trader.model.enums import AccountType,OmsType
+from nautilus_trader.model.enums import AccountType,OmsType,BookType
 from nautilus_trader.persistence.catalog import ParquetDataCatalog
-
 def sha256(p):return hashlib.sha256(Path(p).read_bytes()).hexdigest()
+def num(x):return float(x.as_double()) if hasattr(x,"as_double") else float(x)
+def l1(xs):
+ one=Quantity.from_int(1)
+ return [QuoteTick(instrument_id=t.instrument_id,bid_price=t.bid_price,ask_price=t.ask_price,
+  bid_size=one if num(t.bid_size)<=0 else t.bid_size,ask_size=one if num(t.ask_size)<=0 else t.ask_size,
+  ts_event=t.ts_event,ts_init=t.ts_init) if num(t.bid_size)<=0 or num(t.ask_size)<=0 else t for t in xs]
 def main():
-    ap=argparse.ArgumentParser();ap.add_argument("--bundle",required=True);ap.add_argument("--catalog",required=True);ap.add_argument("--result",required=True);a=ap.parse_args()
-    b=Path(a.bundle);c=json.loads((b/"runtime_contract.json").read_text())
-    if c.get("status")!="READY_FOR_RAW_BIDASK_RUNTIME" or c["data"].get("ohlc_fallback") is not False:raise SystemExit("CONTRACT_FAIL_CLOSED")
-    sp=b/"generated_strategy.py"
-    if sha256(sp)!=c["strategy_sha256"]:raise SystemExit("STRATEGY_SHA_MISMATCH")
-    cat=ParquetDataCatalog(a.catalog)
-    instruments=cat.instruments()
-    matches=[x for x in instruments if c["symbol"] in str(x.id)]
-    if not matches:raise SystemExit("INSTRUMENT_NOT_FOUND")
-    inst=matches[0];ticks=cat.query(data_cls=QuoteTick,identifiers=[str(inst.id)])
-    if not ticks:raise SystemExit("NO_RAW_QUOTE_TICKS")
-    spec=importlib.util.spec_from_file_location("quantis_generated",sp);m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
-    engine=BacktestEngine(config=BacktestEngineConfig(logging=LoggingConfig(log_level="WARNING")))
-    venue=inst.id.venue
-    engine.add_venue(venue=venue,oms_type=OmsType.HEDGING,account_type=AccountType.MARGIN,base_currency=USD,starting_balances=[Money(1000,USD)])
-    engine.add_instrument(inst);engine.add_data(ticks)
-    cfg=m.GeneratedConfig(instrument_id=inst.id);strategy=m.GeneratedStrategy(cfg)
-    engine.add_strategy(strategy);engine.run()
-    out={"status":"NAUTILUS_RAW_BIDASK_EXECUTED","symbol":c["symbol"],"timeframe":c["timeframe"],"ticks":len(ticks),"strategy_sha256":c["strategy_sha256"]}
-    p=Path(a.result);p.parent.mkdir(parents=True,exist_ok=True);p.write_text(json.dumps(out,indent=2));print(json.dumps(out,indent=2))
+ ap=argparse.ArgumentParser();ap.add_argument("--bundle",required=True);ap.add_argument("--catalog",action="append",required=True);ap.add_argument("--result",required=True);a=ap.parse_args()
+ b=Path(a.bundle);c=json.loads((b/"runtime_contract.json").read_text());sp=b/"generated_strategy.py"
+ if c.get("status")!="READY_FOR_RAW_BIDASK_RUNTIME" or c["data"].get("ohlc_fallback") is not False:raise SystemExit("CONTRACT_FAIL_CLOSED")
+ if sha256(sp)!=c["strategy_sha256"]:raise SystemExit("STRATEGY_SHA_MISMATCH")
+ raw=[];mans=[];inst=None
+ for root in map(Path,a.catalog):
+  man=json.loads((root/"catalog_manifest.json").read_text());mans.append(man);cat=ParquetDataCatalog(str(root))
+  i=next((x for x in cat.instruments() if c["symbol"] in str(x.id)),None)
+  if i is None:raise SystemExit("INSTRUMENT_NOT_FOUND")
+  inst=inst or i;raw.extend(cat.query(data_cls=QuoteTick,identifiers=[i.id.value]))
+ raw.sort(key=lambda x:x.ts_event)
+ if not raw:raise SystemExit("NO_RAW_QUOTE_TICKS")
+ observed=len({int(t.ts_event)//86_400_000_000_000 for t in raw})
+ if observed<90:raise SystemExit(f"INSUFFICIENT_TRADING_DAYS:{observed}")
+ spec=importlib.util.spec_from_file_location("quantis_generated",sp);m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
+ engine=BacktestEngine(config=BacktestEngineConfig(logging=LoggingConfig(log_level="WARNING"),risk_engine=RiskEngineConfig(bypass=True)))
+ engine.add_venue(venue=inst.id.venue,oms_type=OmsType.HEDGING,account_type=AccountType.MARGIN,book_type=BookType.L1_MBP,base_currency=USD,starting_balances=[Money(1000,USD)],default_leverage=Decimal("2000"))
+ engine.add_instrument(inst);engine.add_data(l1(raw));strategy=m.GeneratedStrategy(m.GeneratedConfig(instrument_id=inst.id));engine.add_strategy(strategy);engine.run();engine.end()
+ out={"status":"NAUTILUS_RAW_BIDASK_EXECUTED","engine":"NautilusTrader BacktestEngine","engine_version":getattr(nautilus_trader,"__version__","unknown"),
+  "symbol":c["symbol"],"timeframe":c["timeframe"],"raw_event_count":len(raw),"observed_utc_trading_days":observed,
+  "strategy_sha256":c["strategy_sha256"],"catalog_identity":[x.get("catalog_sha256") for x in mans],
+  "compiler_profile":c.get("compiler_profile"),"runtime_audit":getattr(strategy,"audit",{})}
+ p=Path(a.result);p.parent.mkdir(parents=True,exist_ok=True);p.write_text(json.dumps(out,indent=2));print(json.dumps(out,indent=2))
 if __name__=="__main__":main()

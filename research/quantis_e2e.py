@@ -95,6 +95,7 @@ def finalize(run,out_dir):
     for k in required_evidence:
         if not run.get(k):reasons.append(k+"_missing")
     if run.get("conversion_blockers"):reasons.append("conversion_blockers_present")
+    if run.get("runtime_audit",{}).get("open_positions_at_end",0)>0:reasons.append("open_positions_at_end_unrealized")
     if run.get("swap_gate",{}).get("ready") is not True:reasons.append("swap_schedule_required")
     if run.get("observed_trading_days",0)<90:reasons.append("insufficient_observed_trading_days")
     if run.get("trade_count",len(run.get("trades",[])))<=0:reasons.append("zero_trades")

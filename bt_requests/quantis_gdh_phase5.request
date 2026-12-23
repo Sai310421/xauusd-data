@@ -14,3 +14,5 @@ mode=full_e2e_primary_nautilus
 # pine parser dependency sync and source semantics correction
 
 # streaming daily quote batches and source-equivalent newbar gates
+
+# release fallback + two-day runtime smoke gate

@@ -49,6 +49,8 @@ jobs:
         with:
           path: catalog/xauusd-90bd-v3-${{ matrix.name }}
           key: xauusd-raw-bidask-20260225-90bd-${{ matrix.name }}-v3
+          restore-keys: |
+            xauusd-raw-bidask-20260225-90bd-${{ matrix.name }}-v3-partial-
       - name: Build Nautilus QuoteTick catalog from Dukascopy BI5
         if: steps.cache.outputs.cache-hit != 'true'
         run: |
@@ -58,8 +60,7 @@ jobs:
             --days "${{ matrix.days }}" \
             --catalog "catalog/xauusd-90bd-v3-${{ matrix.name }}" \
             --workers 3 \
-            --symbols XAUUSD \
-            --fresh
+            --symbols XAUUSD
       - name: Validate Raw BidAsk catalog
         env:
           CHUNK: ${{ matrix.name }}
@@ -109,6 +110,20 @@ jobs:
         with:
           path: catalog/xauusd-90bd-v3-${{ matrix.name }}
           key: xauusd-raw-bidask-20260225-90bd-${{ matrix.name }}-v3
+      - name: Persist incomplete daily checkpoint for safe resume
+        if: failure()
+        uses: actions/cache/save@v4
+        with:
+          path: catalog/xauusd-90bd-v3-${{ matrix.name }}
+          key: xauusd-raw-bidask-20260225-90bd-${{ matrix.name }}-v3-partial-${{ github.run_id }}
+      - name: Upload failed-build checkpoint manifest
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xauusd-v3-failure-checkpoint-${{ matrix.name }}-${{ github.run_id }}
+          path: catalog/xauusd-90bd-v3-${{ matrix.name }}/.checkpoint
+          if-no-files-found: warn
+          retention-days: 30
       - name: Persist Raw BidAsk catalog artifact
         uses: actions/upload-artifact@v4
         with:

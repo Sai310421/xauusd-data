@@ -167,6 +167,7 @@ class GeneratedStrategy(Strategy):
             self.equity_audit.append({"time":int(t.ts_event),"equity":equity})
             self.last_equity_minute=minute
         self.audit["max_tick_dd"]=self.max_tick_dd
+        self.audit["last_tick_equity"]=equity
         cap=0.0
         if self.max_loss_money>0:cap=self.max_loss_money
         if self.max_loss_pct>0 and self.capital>0:

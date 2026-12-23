@@ -21,7 +21,7 @@ def l1(xs):
   bid_size=one if num(t.bid_size)<=0 else t.bid_size,ask_size=one if num(t.ask_size)<=0 else t.ask_size,
   ts_event=t.ts_event,ts_init=t.ts_init) if num(t.bid_size)<=0 or num(t.ask_size)<=0 else t for t in xs]
 def main():
- ap=argparse.ArgumentParser();ap.add_argument("--bundle",required=True);ap.add_argument("--catalog",action="append",required=True);ap.add_argument("--result",required=True);ap.add_argument("--min-observed-days",type=int,default=90);a=ap.parse_args()
+ ap=argparse.ArgumentParser();ap.add_argument("--bundle",required=True);ap.add_argument("--catalog",action="append",required=True);ap.add_argument("--result",required=True);ap.add_argument("--min-observed-days",type=int,default=90);ap.add_argument("--params-json",default="{}");ap.add_argument("--start-ns",type=int);ap.add_argument("--end-ns",type=int);a=ap.parse_args()
  b=Path(a.bundle);c=json.loads((b/"runtime_contract.json").read_text());sp=b/"generated_strategy.py"
  if c.get("status")!="READY_FOR_RAW_BIDASK_RUNTIME" or c["data"].get("ohlc_fallback") is not False:raise SystemExit("CONTRACT_FAIL_CLOSED")
  if sha256(sp)!=c["strategy_sha256"]:raise SystemExit("STRATEGY_SHA_MISMATCH")
@@ -32,6 +32,8 @@ def main():
   if i is None:raise SystemExit("INSTRUMENT_NOT_FOUND")
   inst=inst or i;raw.extend(cat.query(data_cls=QuoteTick,identifiers=[i.id.value]))
  raw.sort(key=lambda x:x.ts_event)
+ if a.start_ns is not None:raw=[x for x in raw if int(x.ts_event)>=a.start_ns]
+ if a.end_ns is not None:raw=[x for x in raw if int(x.ts_event)<a.end_ns]
  if not raw:raise SystemExit("NO_RAW_QUOTE_TICKS")
  observed=len({int(t.ts_event)//86_400_000_000_000 for t in raw})
  if observed<a.min_observed_days:raise SystemExit(f"INSUFFICIENT_TRADING_DAYS:{observed}<{a.min_observed_days}")
@@ -42,12 +44,12 @@ def main():
  if upl is None or float(upl)<=0:raise SystemExit("UNITS_PER_LOT_MISSING")
  try: cfg=m.GeneratedConfig(instrument_id=inst.id,units_per_lot=float(upl))
  except TypeError: cfg=m.GeneratedConfig(instrument_id=inst.id)
- strategy=m.GeneratedStrategy(cfg);engine.add_strategy(strategy);engine.run();engine.end()
+ params=json.loads(a.params_json);strategy=m.GeneratedStrategy(cfg,params=params);engine.add_strategy(strategy);engine.run();engine.end()
  out={"status":"NAUTILUS_RAW_BIDASK_EXECUTED","engine":"NautilusTrader BacktestEngine","engine_version":getattr(nautilus_trader,"__version__","unknown"),
   "symbol":c["symbol"],"timeframe":c["timeframe"],"raw_event_count":len(raw),"observed_utc_trading_days":observed,"minimum_observed_days_required":a.min_observed_days,
   "strategy_sha256":c["strategy_sha256"],"catalog_identity":[x.get("catalog_sha256") for x in mans],
   "covered_interval":{"first_ts_ns":int(raw[0].ts_event),"last_ts_ns":int(raw[-1].ts_event)},
-  "compiler_profile":c.get("compiler_profile"),"units_per_lot":float(upl),"runtime_audit":getattr(strategy,"audit",{}),"trades":getattr(strategy,"trade_audit",[]),"equity":getattr(strategy,"equity_audit",[])}
+  "compiler_profile":c.get("compiler_profile"),"units_per_lot":float(upl),"params":params,"runtime_audit":getattr(strategy,"audit",{}),"trades":getattr(strategy,"trade_audit",[]),"equity":getattr(strategy,"equity_audit",[])}
  trades=out["trades"];out["order_count"]=out["runtime_audit"].get("orders_submitted",0);out["fill_count"]=out["runtime_audit"].get("fills",0);out["trade_count"]=len(trades)
  out["total_cost"]=sum(float(x.get("commission",0))+float(x.get("slippage",0))+float(x.get("swap",0)) for x in trades)
  if not out["equity"]:

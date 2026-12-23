@@ -10,7 +10,22 @@ def ratio(n,d,name):
 
 def metrics(trades,equity,initial=1000.0,total_cost=0.0):
     t=pd.DataFrame(trades); e=pd.DataFrame(equity)
-    if t.empty:raise ValueError("zero_trades")
+    if t.empty:
+        if e.empty:raise ValueError("zero_trades_and_zero_equity")
+        eq=e.equity.astype(float).to_numpy();peak=np.maximum.accumulate(eq)
+        mdd=float(np.max((peak-eq)/np.where(peak==0,1,peak)))
+        return {"net_pnl":0.0,"max_dd":mdd,
+                "pf":{"value":None,"reason":"pf_no_trades"},
+                "rf":{"value":None,"reason":"rf_no_trades"},
+                "win_rate":None,"sharpe":None,"sortino":None,"kelly_f":None,
+                "avg_r":None,"total_trades":0,"daily_entries":0.0,
+                "weekly_entries":0.0,"monthly_entries":0.0,"trades_per_week":0.0,
+                "avg_lots":None,"daily_pnl":0.0,"weekly_pnl":0.0,"monthly_pnl":0.0,
+                "daily_return":None,"weekly_return":None,"monthly_return":None,
+                "green_months":0,"max_consecutive_losses":0,
+                "cost_pct":None,"cost_pct_basis":"TOTAL_COST_OVER_GROSS_PROFIT",
+                "mae_price":None,"mfe_price":None,"excursion_unit":None,
+                "expectancy":None,"cvar":None,"holding_time_sec":None}
     p=t.pnl.astype(float);wins=p[p>0].sum();losses=-p[p<0].sum();ts=pd.to_datetime(t.exit_time,utc=True)
     daily=pd.Series(p.values,index=ts).resample("1D").sum();weekly=pd.Series(p.values,index=ts).resample("W").sum();monthly=pd.Series(p.values,index=ts).resample("ME").sum()
     eq=e.equity.astype(float).to_numpy();peak=np.maximum.accumulate(eq);dd=(peak-eq)/np.where(peak==0,1,peak);mdd=float(dd.max())
@@ -97,7 +112,11 @@ def dashboard(run,path):
     import matplotlib.pyplot as plt
     e=pd.DataFrame(run["equity"]);t=pd.DataFrame(run["trades"]);m=run["metrics"];fig=plt.figure(figsize=(14,9));gs=fig.add_gridspec(3,2,height_ratios=[2,1,1.2])
     ax=fig.add_subplot(gs[0,:]);ax.plot(pd.to_datetime(e.time),e.equity);ax.set_title("QUANTIS | automated NQ + gold | "+run["symbol"]+" | Net P&L $%.2f | Green Months %s"%(m["net_pnl"],m["green_months"]))
-    d=pd.Series(t.pnl.values,index=pd.to_datetime(t.exit_time,utc=True)).resample("1D").sum();a=fig.add_subplot(gs[1,0]);a.bar(d.index,d.values);a.set_title("DAILY P&L")
+    a=fig.add_subplot(gs[1,0])
+    if not t.empty:
+        d=pd.Series(t.pnl.values,index=pd.to_datetime(t.exit_time,utc=True)).resample("1D").sum()
+        a.bar(d.index,d.values)
+    a.set_title("DAILY P&L")
     eq=e.equity.astype(float).to_numpy();dd=(np.maximum.accumulate(eq)-eq)/np.maximum.accumulate(eq);a=fig.add_subplot(gs[1,1]);a.plot(pd.to_datetime(e.time),dd*100);a.set_title("DRAWDOWN %")
     a=fig.add_subplot(gs[2,:]);a.axis("off");keys=["win_rate","pf","rf","sharpe","sortino","kelly_f","avg_r","total_trades","trades_per_week","avg_lots","daily_return","weekly_return","monthly_return","monthly_pnl","max_dd","max_consecutive_losses","cost_pct","mae_price","mfe_price","expectancy","cvar"]
     a.text(.01,.95,"\n".join(k+": "+str(m.get(k)) for k in keys[:9]),va="top",family="monospace");a.text(.5,.95,"\n".join(k+": "+str(m.get(k)) for k in keys[9:]),va="top",family="monospace");fig.tight_layout();fig.savefig(path,dpi=140);plt.close(fig)

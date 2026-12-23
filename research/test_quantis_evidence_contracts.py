@@ -4,7 +4,7 @@ import json
 import sys
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).parent))
-from quantis_e2e import wfa,independent_oos
+from quantis_e2e import wfa,independent_oos,metrics
 from verify_master_catalog import tree_digest
 
 def sha(x):
@@ -56,4 +56,6 @@ if __name__=="__main__":
     test_source()
     test_hash_identity()
     test_evidence()
+    empty=metrics([],[{"time":1,"equity":1000.0},{"time":2,"equity":900.0}])
+    assert empty["total_trades"]==0 and abs(empty["max_dd"]-0.1)<1e-12
     print("QUANTIS_FAST_REGRESSION_PASS")

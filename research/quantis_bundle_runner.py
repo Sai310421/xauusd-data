@@ -38,14 +38,18 @@ def main():
  spec=importlib.util.spec_from_file_location("quantis_generated",sp);m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
  engine=BacktestEngine(config=BacktestEngineConfig(logging=LoggingConfig(log_level="WARNING"),risk_engine=RiskEngineConfig(bypass=True)))
  engine.add_venue(venue=inst.id.venue,oms_type=OmsType.HEDGING,account_type=AccountType.MARGIN,book_type=BookType.L1_MBP,base_currency=USD,starting_balances=[Money(1000,USD)],default_leverage=Decimal("2000"))
- engine.add_instrument(inst);engine.add_data(l1(raw));strategy=m.GeneratedStrategy(m.GeneratedConfig(instrument_id=inst.id));engine.add_strategy(strategy);engine.run();engine.end()
+ engine.add_instrument(inst);engine.add_data(l1(raw));upl=c.get("units_per_lot")
+ if upl is None or float(upl)<=0:raise SystemExit("UNITS_PER_LOT_MISSING")
+ try: cfg=m.GeneratedConfig(instrument_id=inst.id,units_per_lot=float(upl))
+ except TypeError: cfg=m.GeneratedConfig(instrument_id=inst.id)
+ strategy=m.GeneratedStrategy(cfg);engine.add_strategy(strategy);engine.run();engine.end()
  out={"status":"NAUTILUS_RAW_BIDASK_EXECUTED","engine":"NautilusTrader BacktestEngine","engine_version":getattr(nautilus_trader,"__version__","unknown"),
   "symbol":c["symbol"],"timeframe":c["timeframe"],"raw_event_count":len(raw),"observed_utc_trading_days":observed,
   "strategy_sha256":c["strategy_sha256"],"catalog_identity":[x.get("catalog_sha256") for x in mans],
-  "compiler_profile":c.get("compiler_profile"),"runtime_audit":getattr(strategy,"audit",{}),"trades":getattr(strategy,"trade_audit",[])}
+  "compiler_profile":c.get("compiler_profile"),"units_per_lot":float(upl),"runtime_audit":getattr(strategy,"audit",{}),"trades":getattr(strategy,"trade_audit",[])}
  trades=out["trades"];out["order_count"]=out["runtime_audit"].get("orders_submitted",0);out["fill_count"]=out["runtime_audit"].get("fills",0);out["trade_count"]=len(trades)
  out["total_cost"]=sum(float(x.get("commission",0))+float(x.get("slippage",0))+float(x.get("swap",0)) for x in trades)
- out["cost_model"]={"spread":"RAW_BIDASK_NATIVE","commission_per_lot_side":12.0,"slippage":"ACTUAL_FILL_MINUS_TRIGGER_TOUCH","swap":"0_ONLY_WHEN_NO_ROLLOVER;OTHERWISE_BLOCK","rebates_in_performance":False}
+ out["cost_model"]={"spread":"RAW_BIDASK_NATIVE","commission_per_lot_side":12.0,"slippage":"SIMULATED_FILL_MINUS_TRIGGER_TOUCH","swap":"0_ONLY_WHEN_NO_ROLLOVER;OTHERWISE_BLOCK","rebates_in_performance":False}
  # Fail closed if a basket spans a UTC date: no broker swap schedule is registered in this runner.
  crosses_rollover=any(int(x["entry_time"])//86_400_000_000_000 != int(x["exit_time"])//86_400_000_000_000 for x in trades)
  out["swap_gate"]={"ready":not crosses_rollover,"crosses_rollover":crosses_rollover}

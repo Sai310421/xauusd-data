@@ -174,6 +174,9 @@ def main() -> None:
                 futs = {ex.submit(fetch_hour, symbol, meta['scale'], h): h for h in hours}
                 for fut in as_completed(futs):
                     r, status = fut.result()
+                    print(f"HEARTBEAT {symbol} {futs[fut].isoformat()} status={status} ticks={len(r)}", flush=True)
+                    if status not in (200, 404):
+                        raise RuntimeError(f"UNRESOLVED_HOUR {symbol} {futs[fut]} status={status}")
                     rows.extend(r)
                     status_counts[str(status)] = status_counts.get(str(status), 0) + 1
             if not rows:
@@ -181,12 +184,13 @@ def main() -> None:
                 continue
             rows.sort(key=lambda x: x[0])
             df = pd.DataFrame(rows, columns=['datetime', 'bid_price', 'ask_price', 'bid_size', 'ask_size'])
-            df = df.drop_duplicates('datetime', keep='last').set_index('datetime')
+            df = df.set_index('datetime')
             ticks = wrangler.process(df)
             if ticks:
                 catalog.write_data(ticks)
                 total_ticks += len(ticks)
                 written_days += 1
+                print(f'DAY_COMPLETE {symbol} {day.date()} ticks={len(ticks)} total={total_ticks}', flush=True)
 
         stats[symbol] = {
             'instrument_id': instrument.id.value,

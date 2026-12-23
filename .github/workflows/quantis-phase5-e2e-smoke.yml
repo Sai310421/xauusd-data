@@ -1,0 +1,44 @@
+name: QUANTIS Phase5 E2E Smoke
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'research/quantis_bundle_runner.py'
+      - 'research/quantis_smoke_bundle/**'
+      - '.github/workflows/quantis-phase5-e2e-smoke.yml'
+permissions:
+  contents: read
+env:
+  NAUTILUS_VERSION: '1.230.0'
+  RAW_CATALOG: catalog/raw_bidask
+  RAW_CACHE_KEY: raw-bidask-duka-6sym-2026-07-27-30d-v2
+jobs:
+  e2e:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: python -m pip install "nautilus_trader==${NAUTILUS_VERSION}" pandas numpy
+      - uses: actions/cache/restore@v4
+        with:
+          path: catalog/raw_bidask
+          key: ${{ env.RAW_CACHE_KEY }}
+      - run: python research/raw_bidask_catalog_guard.py --catalog "$RAW_CATALOG" --symbols XAUUSD
+      - name: Seal fixture strategy SHA
+        run: |
+          python - <<'PY'
+          import hashlib,json,pathlib
+          p=pathlib.Path("research/quantis_smoke_bundle")
+          c=json.loads((p/"runtime_contract.json").read_text())
+          c["strategy_sha256"]=hashlib.sha256((p/"generated_strategy.py").read_bytes()).hexdigest()
+          (p/"runtime_contract.json").write_text(json.dumps(c,indent=2))
+          PY
+      - name: Execute E2E Raw BidAsk smoke
+        run: python research/quantis_bundle_runner.py --bundle research/quantis_smoke_bundle --catalog "$RAW_CATALOG" --result results/quantis/phase5_smoke.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: quantis-phase5-e2e-${{ github.run_id }}
+          path: results/quantis/phase5_smoke.json
+          retention-days: 90

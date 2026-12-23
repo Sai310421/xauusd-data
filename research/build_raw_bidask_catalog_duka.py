@@ -76,6 +76,7 @@ def fetch_hour(symbol: str, scale: float, t: dt.datetime):
                     last = 204
                     continue
                 dec = lzma.decompress(raw)
+                if len(dec)%REC.size:raise ValueError("TRUNCATED_BI5_RECORD")
                 rows = []
                 for i in range(0, len(dec) - REC.size + 1, REC.size):
                     ms, ask_i, bid_i, ask_v, bid_v = REC.unpack_from(dec, i)
@@ -83,7 +84,7 @@ def fetch_hour(symbol: str, scale: float, t: dt.datetime):
                     ask = ask_i / scale
                     bid = bid_i / scale
                     if ask <= 0 or bid <= 0 or ask < bid:
-                        continue
+                        raise ValueError("INVALID_BIDASK_QUOTE")
                     rows.append((ts, bid, ask, float(bid_v), float(ask_v)))
                 return rows, 200
             except urllib.error.HTTPError as e:
@@ -164,6 +165,7 @@ def main() -> None:
         wrangler = QuoteTickDataWrangler(instrument=instrument)
         total_ticks = 0
         status_counts = {}
+        hourly_coverage = []
         written_days = 0
         empty_days = 0
 
@@ -177,6 +179,7 @@ def main() -> None:
                     print(f"HEARTBEAT {symbol} {futs[fut].isoformat()} status={status} ticks={len(r)}", flush=True)
                     if status not in (200, 404):
                         raise RuntimeError(f"UNRESOLVED_HOUR {symbol} {futs[fut]} status={status}")
+                    hourly_coverage.append({"hour":futs[fut].isoformat(),"status":status,"ticks":len(r)})
                     rows.extend(r)
                     status_counts[str(status)] = status_counts.get(str(status), 0) + 1
             if not rows:
@@ -198,6 +201,7 @@ def main() -> None:
             'written_days': written_days,
             'empty_days': empty_days,
             'http_status_counts': status_counts,
+            'hourly_coverage': sorted(hourly_coverage,key=lambda x:x['hour']),
         }
 
     missing = [s for s, v in stats.items() if v['ticks'] <= 0]

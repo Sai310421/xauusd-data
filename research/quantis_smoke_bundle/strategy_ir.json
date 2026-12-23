@@ -1,0 +1,13 @@
+{
+  "schema_version": "0.3",
+  "source_type": "mql5",
+  "fixture": "Phase5 direct MARKET BUY",
+  "symbols": [
+    "_Symbol"
+  ],
+  "timeframes": [
+    "_Period"
+  ],
+  "conversion_status": "STRUCTURALLY_VALID",
+  "blockers": []
+}

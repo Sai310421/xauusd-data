@@ -1,0 +1,38 @@
+name: Dukascopy BI5 Isolated Hour Availability Probe
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [bt_requests/duka_hour_probe.request]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - name: Probe failing and adjacent XAUUSD hours sequentially
+        run: |
+          python - <<'PY'
+          import datetime as dt,lzma,time,urllib.request,urllib.error
+          hours=["2026-02-25T20:00:00","2026-02-25T21:00:00","2026-02-25T22:00:00","2026-02-25T23:00:00","2026-04-30T20:00:00","2026-04-30T21:00:00","2026-04-30T22:00:00","2026-06-01T20:00:00","2026-06-01T21:00:00","2026-06-01T22:00:00"]
+          for stamp in hours:
+              t=dt.datetime.fromisoformat(stamp)
+              path=f"XAUUSD/{t.year}/{t.month-1:02d}/{t.day:02d}/{t.hour:02d}h_ticks.bi5"
+              for host in ("https://datafeed.dukascopy.com/datafeed/","https://www.dukascopy.com/datafeed/"):
+                  try:
+                      req=urllib.request.Request(host+path,headers={"User-Agent":"Mozilla/5.0","Connection":"close"})
+                      with urllib.request.urlopen(req,timeout=15) as r:
+                          blob=r.read();code=r.status
+                      decoded=lzma.decompress(blob) if blob else b""
+                      result=f"{stamp} {host} code={code} compressed={len(blob)} decoded={len(decoded)} record_aligned={len(decoded)%20==0}"
+                  except urllib.error.HTTPError as e:
+                      result=f"{stamp} {host} HTTP={e.code}"
+                  except Exception as e:
+                      result=f"{stamp} {host} {type(e).__name__}: {str(e)[:150]}"
+                  print(result,flush=True)
+                  time.sleep(1)
+          PY

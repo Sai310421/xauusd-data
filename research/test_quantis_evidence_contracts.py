@@ -6,6 +6,7 @@ from pathlib import Path
 sys.path.insert(0,str(Path(__file__).parent))
 from quantis_e2e import wfa,independent_oos,metrics
 from verify_master_catalog import tree_digest
+from exness_rollover import crossed_metal_rollovers
 
 def sha(x):
     return hashlib.sha256(json.dumps(x,sort_keys=True).encode()).hexdigest()
@@ -34,6 +35,23 @@ def test_evidence():
     payload["params"]={"Inp_RsiBuyLevel":99}
     assert independent_oos(run)["status"]=="BLOCKED"
 
+def test_exness_swap_rollover():
+    from datetime import datetime, timezone
+    def ns(stamp):
+        return int(datetime.fromisoformat(stamp).replace(tzinfo=timezone.utc).timestamp()*1e9)
+    # Winter: Exness rollover 22:00 UTC. Same UTC date still incurs a swap.
+    assert crossed_metal_rollovers(ns("2026-02-25T21:30:00"),ns("2026-02-25T22:30:00"))
+    # Summer: Exness rollover 21:00 UTC. Same UTC date incurs a swap.
+    assert crossed_metal_rollovers(ns("2026-06-01T20:30:00"),ns("2026-06-01T21:30:00"))
+    # Midnight UTC alone must not be mistaken for the Exness rollover.
+    assert not crossed_metal_rollovers(ns("2026-06-01T23:00:00"),ns("2026-06-02T00:30:00"))
+    try:
+        crossed_metal_rollovers(ns("2026-06-02T00:30:00"),ns("2026-06-01T23:00:00"))
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("reverse timestamp did not fail")
+
 def test_source():
     import base64
     p=Path("bt_sources/GoldDipHarvest.mq5.b64")
@@ -56,6 +74,7 @@ if __name__=="__main__":
     test_source()
     test_hash_identity()
     test_evidence()
+    test_exness_swap_rollover()
     empty=metrics([],[{"time":1,"equity":1000.0},{"time":2,"equity":900.0}])
     assert empty["total_trades"]==0 and abs(empty["max_dd"]-0.1)<1e-12
     print("QUANTIS_FAST_REGRESSION_PASS")

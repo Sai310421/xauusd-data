@@ -128,14 +128,14 @@ class GeneratedStrategy(Strategy):
             if ml>0 and ml<self.min_margin_level:return
         point=_f(self.instrument.price_increment)
         if self.max_spread_pips>0 and ask-bid>self.max_spread_pips*point*10.0:return
-        warm=max(self.rp+2,self.ap+1,(self.ma+3 if self.ma>0 else 0))
+        warm=self.rp+2
         if len(c)<warm:return
         r1=_rsi(c,self.rp);r0=_rsi(c[:-1],self.rp)
         if r1 is None or r0 is None:return
         crossed=r1<self.rl and r0>=self.rl
         if n==0:
             if not crossed:return
-            if self.ma>0:
+            if self.ma>0 and len(c)>=self.ma:
                 sma=sum(c[-self.ma:])/self.ma
                 if bid<sma:return
         elif r1>=self.rl:return

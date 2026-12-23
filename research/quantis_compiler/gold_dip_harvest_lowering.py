@@ -123,6 +123,8 @@ class GeneratedStrategy(Strategy):
             margin=(units*bid/self.leverage) if self.leverage>0 else 0.0
             ml=((self.balance+profit)/margin*100.0) if margin>0 else 0.0
             if ml>0 and ml<self.min_margin_level:return
+        point=_f(self.instrument.price_increment)
+        if self.max_spread_pips>0 and ask-bid>self.max_spread_pips*point*10.0:return
         warm=max(self.rp+2,self.ap+1,(self.ma+3 if self.ma>0 else 0))
         if len(c)<warm:return
         r1=_rsi(c,self.rp);r0=_rsi(c[:-1],self.rp)
@@ -162,7 +164,6 @@ class GeneratedStrategy(Strategy):
             by_pct=self.capital*self.max_loss_pct/100.0;cap=min(cap,by_pct) if cap>0 else by_pct
         if n>0 and cap>0 and profit<=-cap:self._close_all();return
         point=_f(self.instrument.price_increment)
-        if self.max_spread_pips>0 and ask-bid>self.max_spread_pips*point*10.0:return
         sec=int(t.ts_event)//1_000_000_000;bucket=(sec//300)*300
         if self.cur is None:self.cur=[bucket,bid,bid,bid];return
         if bucket!=self.cur[0]:
@@ -171,5 +172,6 @@ class GeneratedStrategy(Strategy):
         else:
             self.cur[1]=max(self.cur[1],bid);self.cur[2]=min(self.cur[2],bid);self.cur[3]=bid
     def on_stop(self):
-        self._close_all()
+        # MQL OnDeinit releases indicator handles; it does not close positions.
+        self.audit["open_positions_at_end"]=len(self._positions())
 '''

@@ -1,0 +1,87 @@
+name: Volatility Basket VI — Raw BidAsk Baseline BT
+
+on:
+  push:
+    branches: ["codex/volatility-basket-vi-nautilus-env"]
+    paths:
+      - "research/volatility_basket_vi_raw_bt.py"
+      - "research/build_xauusd_github_bidask_catalog.py"
+      - "research/nautilus_catalog_compat.py"
+      - ".github/workflows/volatility-basket-vi-raw-bt.yml"
+  workflow_dispatch:
+    inputs:
+      experiment_id:
+        description: "Immutable experiment ID"
+        required: true
+        default: "vbvi-raw-bt"
+      allow_public_archive:
+        description: "I independently confirmed permission to use the public archive"
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+env:
+  PYTHONPATH: ${{ github.workspace }}
+  NAUTILUS_VERSION: "1.230.0"
+  RAW_CATALOG: catalog/raw_bidask
+  RAW_START: "2026-06-22"
+  RAW_DAYS: "124"
+  EXPERIMENT_ID: ${{ github.event_name == 'workflow_dispatch' && inputs.experiment_id || format('vbvi-raw-bt-{0}', github.run_id) }}
+  ALLOW_PUBLIC_ARCHIVE: ${{ github.event_name == 'workflow_dispatch' && inputs.allow_public_archive || 'true' }}
+  EVIDENCE: results/volatility-basket-vi/${{ github.event_name == 'workflow_dispatch' && inputs.experiment_id || format('vbvi-raw-bt-{0}', github.run_id) }}
+
+jobs:
+  raw-bidask-baseline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - name: Establish immutable BT contract
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "${ALLOW_PUBLIC_ARCHIVE}" = "true" || { echo "BLOCKED_UNVERIFIED_LICENSE"; exit 78; }
+          mkdir -p "${EVIDENCE}"
+          printf '%s\n' \
+            "run_id=${GITHUB_RUN_ID}" \
+            "git_sha=${GITHUB_SHA}" \
+            "experiment_id=${EXPERIMENT_ID}" \
+            "raw_start=${RAW_START}" \
+            "raw_days=${RAW_DAYS}" \
+            "research_window=90_weekdays_2026-06-22_to_2026-10-23" \
+            "source=public_archive_only_no_duka_tail" \
+            "license_confirmation=user-confirmed-2026-12-03" > "${EVIDENCE}/run_identity.txt"
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: Install pinned NautilusTrader
+        run: python -m pip install "nautilus_trader==${NAUTILUS_VERSION}"
+      - name: Materialize archived Raw Bid/Ask catalog
+        shell: bash
+        run: |
+          set -euo pipefail
+          python research/build_xauusd_github_bidask_catalog.py --start "${RAW_START}" --days "${RAW_DAYS}" --catalog "${RAW_CATALOG}"
+          python research/raw_bidask_catalog_guard.py --catalog "${RAW_CATALOG}" --symbols XAUUSD
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          manifest = json.loads(Path("catalog/raw_bidask/catalog_manifest.json").read_text())
+          assert manifest["total_ticks"] > 0
+          assert not manifest["direct_duka_tail"], "research BT must not depend on direct Dukascopy tail"
+          Path("${EVIDENCE}/catalog_manifest.json").write_text(json.dumps(manifest, indent=2))
+          PY
+      - name: Execute VI-only Nautilus baseline on native Raw Bid/Ask fills
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m research.volatility_basket_vi_raw_bt --catalog "${RAW_CATALOG}" --experiment-id "${EXPERIMENT_ID}"
+      - name: Upload immutable BT evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: volatility-basket-vi-${{ env.EXPERIMENT_ID }}
+          path: results/volatility-basket-vi/${{ env.EXPERIMENT_ID }}/
+          if-no-files-found: error
+          retention-days: 90

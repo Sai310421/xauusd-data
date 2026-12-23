@@ -59,6 +59,10 @@ def public_rows(blob: bytes) -> list[tuple[dt.datetime, float, float, float, flo
         return rows
 
 def direct_rows(day: dt.datetime) -> tuple[list[tuple[dt.datetime, float, float, float, float]], dict[str, int]]:
+    # The requested calendar range includes market-closed weekends. Do not
+    # query Dukascopy for them: 204/503 on a Saturday is not missing market data.
+    if day.weekday() >= 5:
+        return [], {"market_closed": 24}
     rows: list[tuple[dt.datetime, float, float, float, float]] = []
     statuses: dict[str, int] = {}
     for hour in range(24):
@@ -128,10 +132,14 @@ def main() -> None:
     fallback_evidence: dict[str, dict[str, object]] = {}
     for day in fallback_days:
         rows, statuses = direct_rows(dt.datetime.combine(day, dt.time.min, tzinfo=dt.timezone.utc))
-        if any(code not in {"200", "404"} for code in statuses):
+        if "market_closed" not in statuses and any(code not in {"200", "404"} for code in statuses):
             raise SystemExit(f"Dukascopy tail retrieval failed for {day}: {statuses}")
         written[day.isoformat()] = write_rows(catalog, wrangler, rows)
-        fallback_evidence[day.isoformat()] = {"ticks": written[day.isoformat()], "http_status_counts": statuses}
+        fallback_evidence[day.isoformat()] = {
+            "ticks": written[day.isoformat()],
+            "http_status_counts": statuses,
+            "market_closed": "market_closed" in statuses,
+        }
 
     if set(written) != {day.isoformat() for day in selected_days}:
         raise SystemExit("incomplete requested date coverage")

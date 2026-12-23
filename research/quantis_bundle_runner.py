@@ -55,7 +55,11 @@ def main():
   batch=[]
   for cat,man in catalogs:
    if int(man["last_ts_ns"])<lo or int(man["first_ts_ns"])>=hi:continue
-   q=cat.query(data_cls=QuoteTick,identifiers=[inst.id.value],start=lo,end=hi-1)
+   try:
+    q=cat.query(data_cls=QuoteTick,identifiers=[inst.id.value],start=lo,end=hi-1)
+   except (ValueError,AssertionError) as exc:
+    if "No rows found" in str(exc) or "No data found" in str(exc):q=[]
+    else:raise
    batch.extend(x for x in q if lo<=int(x.ts_event)<hi)
   if batch:
    batch.sort(key=lambda x:(int(x.ts_init),int(x.ts_event)))

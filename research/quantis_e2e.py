@@ -84,8 +84,9 @@ def dashboard(run,path):
 def finalize(run,out_dir):
     out=Path(out_dir);out.mkdir(parents=True,exist_ok=True)
     run.setdefault("run_id","quantis-"+uuid.uuid4().hex)
-    run["metrics"]=metrics(run["trades"],run["equity"],run.get("initial_balance",1000),run.get("total_cost",0));run["wfa"]=wfa(run["trades"],selection_provenance=run.get("selection_provenance"));run["oos"]=independent_oos(run);run["monte_carlo"]=mc(run["trades"])
+    run["metrics"]=metrics(run["trades"],run["equity"],run.get("initial_balance",1000),run.get("total_cost",0));run["metrics"]["max_dd"]=max(run["metrics"]["max_dd"],float(run.get("runtime_audit",{}).get("max_tick_dd",0)));run["wfa"]=wfa(run["trades"],selection_provenance=run.get("selection_provenance"));run["oos"]=independent_oos(run);run["monte_carlo"]=mc(run["trades"])
     reasons=[]
+    if "max_tick_dd" not in run.get("runtime_audit",{}):reasons.append("tick_dd_evidence_missing")
     for x in ("wfa","oos","monte_carlo"):
         if run[x]["status"]!="COMPLETE":reasons.append(x+"_incomplete")
     for k in ("mae_price","mfe_price"):

@@ -49,7 +49,7 @@ def wfa(trades,folds=4,selection_provenance=None):
     if p["candidate_count"]<2:return {"status":"BLOCKED","reason":"insufficient_candidate_selection","folds":[]}
     for i,(train,val,fold) in enumerate(zip(p["train_windows"],p["validation_windows"],p["fold_results"])):
         tr0,tr1=map(int,train);va0,va1=map(int,val)
-        if not(tr0<tr1<=va0<va1) or fold["train"]!=train or fold["validation"]!=val:
+        if not(tr0<tr1<=va0<va1) or list(fold["train"])!=list(train) or list(fold["validation"])!=list(val):
             return {"status":"BLOCKED","reason":"overlapping_or_inconsistent_wfa_windows","folds":[]}
         if fold.get("validation_trades",0)<=0 or fold.get("train_trades",0)<=0:
             return {"status":"INSUFFICIENT","reason":f"fold_{i+1}_zero_trades","folds":[]}

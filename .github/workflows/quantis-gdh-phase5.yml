@@ -67,6 +67,8 @@ jobs:
           path: catalog/xauusd-90bd-d
           run-id: 51377271667
           github-token: ${{ github.token }}
+      - name: Compile Python implementation before expensive BT
+        run: python -m compileall -q research/quantis_compiler research/quantis_bundle_runner.py research/quantis_full_e2e.py research/quantis_e2e.py
       - name: Restore exact EA source bytes and verify identity
         run: |
           base64 -d bt_sources/GoldDipHarvest.mq5.b64 > bt_sources/GoldDipHarvest.mq5

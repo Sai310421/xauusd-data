@@ -16,11 +16,7 @@ def main():
     ap.add_argument("--result",default="results/quantis/phase5_smoke.json")
     a=ap.parse_args()
     run([sys.executable,"research/raw_bidask_catalog_guard.py","--catalog",a.catalog,"--symbols","XAUUSD"])
-    # Seal SHA exactly as CI does.
-    import hashlib,json
-    b=Path(a.bundle);cp=b/"runtime_contract.json";c=json.loads(cp.read_text())
-    c["strategy_sha256"]=hashlib.sha256((b/"generated_strategy.py").read_bytes()).hexdigest()
-    cp.write_text(json.dumps(c,indent=2))
+    # Runtime contract is immutable evidence. The runner verifies its SHA; never rewrite it here.
     run([sys.executable,"research/quantis_bundle_runner.py","--bundle",a.bundle,"--catalog",a.catalog,"--result",a.result])
     if not Path(a.result).exists():raise SystemExit("PHASE5_RESULT_MISSING")
     print("PHASE5_E2E_OK")

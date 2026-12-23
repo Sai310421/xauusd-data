@@ -39,7 +39,7 @@ def verify(root, version=1, source_run=SOURCE_RUN):
             if m.get("catalog_sha256")!=digest:raise ValueError(f"V3_HASH_MISMATCH:{name}")
             hours=m.get("stats",{}).get("XAUUSD",{}).get("hourly_coverage",[])
             if len(hours)!=768:raise ValueError(f"V3_HOURLY_INVENTORY_INCOMPLETE:{name}:{len(hours)}")
-            if any(x.get("status") not in (200,404) for x in hours):raise ValueError(f"V3_UNRESOLVED_FETCH:{name}")
+            if any(x.get("status") not in (200,"SCHEDULED_CLOSED") for x in hours):raise ValueError(f"V3_UNRESOLVED_FETCH:{name}")
         ticks = int(m["ticks"])
         if ticks <= 0:
             raise ValueError(f"ZERO_TICKS:{name}")

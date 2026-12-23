@@ -20,7 +20,11 @@ def run(bundle,catalogs,out,params=None,start=None,end=None,min_days=1):
 
 def score(x):
     t=x.get("trades",[])
-    return sum(float(z["pnl"]) for z in t) if t and x.get("status")=="NAUTILUS_RAW_BIDASK_EXECUTED" else -1e100
+    if x.get("status")!="NAUTILUS_RAW_BIDASK_EXECUTED":return -1e100
+    equity=x.get("runtime_audit",{}).get("last_tick_equity")
+    if equity is None:return -1e100
+    if not isinstance(equity,(int,float)):return -1e100
+    return float(equity)-1000.0
 
 def main():
     ap=argparse.ArgumentParser();ap.add_argument("--source",required=True);ap.add_argument("--bundle",required=True);ap.add_argument("--catalog",action="append",required=True);ap.add_argument("--out",required=True);a=ap.parse_args()

@@ -81,6 +81,7 @@ jobs:
           bid = np.array([float(t.bid_price) for t in sample])
           ask = np.array([float(t.ask_price) for t in sample])
           assert np.all(ask >= bid), "ask below bid"
+          days_present = sorted({int(t.ts_event)//86_400_000_000_000 for t in ticks})
           result = {
               "status": "COMPLETE",
               "data_kind": "RAW_BIDASK",
@@ -89,11 +90,13 @@ jobs:
               "chunk": os.environ["CHUNK"],
               "instrument_id": instrument.id.value,
               "ticks": len(ticks),
+              "utc_trading_days_present": len(days_present),
               "first_ts_ns": int(ticks[0].ts_event),
               "last_ts_ns": int(ticks[-1].ts_event),
               "sampled_min_bid": float(bid.min()),
               "sampled_max_ask": float(ask.max()),
           }
+          assert len(days_present) >= 90, f"fewer than 90 UTC trading days present: {len(days_present)}"
           out = root / "catalog_manifest.json"
           out.write_text(json.dumps(result, indent=2))
           print(json.dumps(result, indent=2))

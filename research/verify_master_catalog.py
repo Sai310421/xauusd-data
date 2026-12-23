@@ -24,6 +24,7 @@ def verify(root):
     intervals = []
     for name in PARTS:
         p = root / (PREFIX + name)
+        if not p.is_dir(): p = root / ("xauusd-90bd-" + name)
         manifest = p / "catalog_manifest.json"
         if not manifest.is_file():
             raise ValueError(f"MISSING_MANIFEST:{name}")

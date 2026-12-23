@@ -105,12 +105,21 @@ def dashboard(run,path):
 def finalize(run,out_dir):
     out=Path(out_dir);out.mkdir(parents=True,exist_ok=True)
     run.setdefault("run_id","quantis-"+uuid.uuid4().hex)
-    run["metrics"]=metrics(run["trades"],run["equity"],run.get("initial_balance",1000),run.get("total_cost",0));run["metrics"]["max_dd"]=max(run["metrics"]["max_dd"],float(run.get("runtime_audit",{}).get("max_tick_dd",0)))
+    run["metrics"]=metrics(run["trades"],run["equity"],run.get("initial_balance",1000),run.get("total_cost",0))
+    audit=run.get("runtime_audit",{})
+    terminal=audit.get("last_tick_equity")
+    run["metrics"]["realized_net_pnl"]=run["metrics"]["net_pnl"]
+    if terminal is not None:
+        run["metrics"]["terminal_equity"]=float(terminal)
+        run["metrics"]["net_pnl"]=float(terminal)-float(run.get("initial_balance",1000))
+        run["metrics"]["unrealized_and_open_cost_effect"]=run["metrics"]["net_pnl"]-run["metrics"]["realized_net_pnl"]
+    run["metrics"]["max_dd"]=max(run["metrics"]["max_dd"],float(run.get("runtime_audit",{}).get("max_tick_dd",0)))
     run["metrics"]["rf"]=ratio(run["metrics"]["net_pnl"],run["metrics"]["max_dd"]*run.get("initial_balance",1000.0),"rf")
     run["metrics"]["dd_source"]="MAX_OF_TICK_AUDIT_AND_SAMPLED_EQUITY"
     run["wfa"]=wfa(run["trades"],selection_provenance=run.get("selection_provenance"));run["oos"]=independent_oos(run);run["monte_carlo"]=mc(run["trades"])
     reasons=[]
     if "max_tick_dd" not in run.get("runtime_audit",{}):reasons.append("tick_dd_evidence_missing")
+    if "last_tick_equity" not in run.get("runtime_audit",{}):reasons.append("terminal_mark_to_market_evidence_missing")
     for x in ("wfa","oos","monte_carlo"):
         if run[x]["status"]!="COMPLETE":reasons.append(x+"_incomplete")
     for k in ("mae_price","mfe_price"):

@@ -8,3 +8,6 @@ format=Nautilus QuoteTick ParquetDataCatalog
 nautilus_version=1.230.0
 ohlc_resample_used=false
 storage=GitHub Actions artifact (90 days) plus Actions cache
+
+run=2026-12-24T01:08:00Z
+reason=quantis_full_e2e_catalog_prerequisite

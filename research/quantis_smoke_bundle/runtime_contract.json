@@ -1,0 +1,20 @@
+{
+  "schema": "quantis-runtime-contract/0.1",
+  "status": "READY_FOR_RAW_BIDASK_RUNTIME",
+  "runtime": {
+    "repository": "Sai310421/xauusd-data",
+    "nautilus_version": "1.230.0",
+    "catalog_path": "catalog/raw_bidask"
+  },
+  "symbol": "XAUUSD",
+  "timeframe": "M1",
+  "data": {
+    "kind": "RAW_BIDASK",
+    "nautilus_type": "QuoteTick",
+    "ohlc_fallback": false
+  },
+  "strategy_sha256": "PLACEHOLDER",
+  "chronology": "QUOTE_TICK_CAUSAL",
+  "bid_ask_policy": "BUY@ASK SELL@BID; exits liquidate on opposite side",
+  "fail_closed": true
+}

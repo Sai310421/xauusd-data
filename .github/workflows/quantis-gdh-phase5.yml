@@ -26,50 +26,43 @@ jobs:
         id: cache_a
         uses: actions/cache/restore@v4
         with: {path: catalog/xauusd-90bd-a, key: xauusd-raw-bidask-20260225-90bd-a-v2}
-      - name: Recover chunk a from successful catalog run
-        if: steps.cache_a.outputs.cache-hit != 'true'
-        uses: actions/download-artifact@v4
-        with:
-          name: xauusd-raw-bidask-20260225-90bd-a
-          path: catalog/xauusd-90bd-a
-          run-id: 51377271667
-          github-token: ${{ github.token }}
       - name: Restore Raw BidAsk chunk b
         id: cache_b
         uses: actions/cache/restore@v4
         with: {path: catalog/xauusd-90bd-b, key: xauusd-raw-bidask-20260225-90bd-b-v2}
-      - name: Recover chunk b from successful catalog run
-        if: steps.cache_b.outputs.cache-hit != 'true'
-        uses: actions/download-artifact@v4
-        with:
-          name: xauusd-raw-bidask-20260225-90bd-b
-          path: catalog/xauusd-90bd-b
-          run-id: 51377271667
-          github-token: ${{ github.token }}
       - name: Restore Raw BidAsk chunk c
         id: cache_c
         uses: actions/cache/restore@v4
         with: {path: catalog/xauusd-90bd-c, key: xauusd-raw-bidask-20260225-90bd-c-v2}
-      - name: Recover chunk c from successful catalog run
-        if: steps.cache_c.outputs.cache-hit != 'true'
-        uses: actions/download-artifact@v4
-        with:
-          name: xauusd-raw-bidask-20260225-90bd-c
-          path: catalog/xauusd-90bd-c
-          run-id: 51377271667
-          github-token: ${{ github.token }}
       - name: Restore Raw BidAsk chunk d
         id: cache_d
         uses: actions/cache/restore@v4
         with: {path: catalog/xauusd-90bd-d, key: xauusd-raw-bidask-20260225-90bd-d-v2}
-      - name: Recover chunk d from successful catalog run
-        if: steps.cache_d.outputs.cache-hit != 'true'
-        uses: actions/download-artifact@v4
-        with:
-          name: xauusd-raw-bidask-20260225-90bd-d
-          path: catalog/xauusd-90bd-d
-          run-id: 51377271667
-          github-token: ${{ github.token }}
+      - name: Restore verified pinned Master Release if cache is missing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          missing=0
+          for x in a b c d; do
+            if [[ ! -f "catalog/xauusd-90bd-$x/catalog_manifest.json" ]]; then missing=1; fi
+          done
+          if [[ "$missing" == "1" ]]; then
+            mkdir -p /tmp/quantis-master
+            gh release download raw-bidask-master-20260225-90bd-v1 \
+              --pattern 'master-catalog-20260225-90bd-*-v1.tar.gz' \
+              --pattern SHA256SUMS \
+              --dir /tmp/quantis-master
+            (cd /tmp/quantis-master && sha256sum -c SHA256SUMS)
+            for x in a b c d; do
+              if [[ ! -f "catalog/xauusd-90bd-$x/catalog_manifest.json" ]]; then
+                mkdir -p catalog
+                tar -xzf "/tmp/quantis-master/master-catalog-20260225-90bd-$x-v1.tar.gz" -C catalog
+                mv "catalog/xauusd-raw-bidask-20260225-90bd-$x" "catalog/xauusd-90bd-$x"
+              fi
+            done
+          fi
+          for x in a b c d; do test -f "catalog/xauusd-90bd-$x/catalog_manifest.json"; done
       - name: Compile Python implementation before expensive BT
         run: python -m compileall -q research/quantis_compiler research/quantis_bundle_runner.py research/quantis_full_e2e.py research/quantis_e2e.py
       - name: Restore exact EA source bytes and verify identity

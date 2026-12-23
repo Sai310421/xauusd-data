@@ -168,7 +168,8 @@ def main() -> None:
 
     catalog = ParquetDataCatalog(str(catalog_path.resolve()))
     instruments = {symbol: make_instrument(symbol, SYMBOLS[symbol]) for symbol in selected}
-    catalog.write_data(list(instruments.values()))
+    if not catalog.instruments():
+        catalog.write_data(list(instruments.values()))
 
     stats = {}
     for symbol in selected:
@@ -182,6 +183,24 @@ def main() -> None:
         empty_days = 0
 
         for day in iter_days(start, args.days):
+            checkpoint_dir = catalog_path / ".checkpoint" / symbol
+            checkpoint_dir.mkdir(parents=True, exist_ok=True)
+            checkpoint_path = checkpoint_dir / (day.date().isoformat() + ".json")
+            if checkpoint_path.exists():
+                checkpoint = json.loads(checkpoint_path.read_text())
+                if checkpoint.get("status") == "COMPLETE":
+                    total_ticks += int(checkpoint["ticks"])
+                    written_days += int(checkpoint["ticks"] > 0)
+                    empty_days += int(checkpoint["ticks"] == 0)
+                    hourly_coverage.extend(checkpoint["hours"])
+                    for hour in checkpoint["hours"]:
+                        key=str(hour["status"])
+                        status_counts[key]=status_counts.get(key,0)+1
+                    print("DAY_RESUMED", symbol, day.date(), checkpoint["ticks"],flush=True)
+                    continue
+                if checkpoint.get("status") == "WRITING":
+                    raise RuntimeError("AMBIGUOUS_PARTIAL_PARQUET_WRITE:" + str(checkpoint_path))
+            checkpoint_path.write_text(json.dumps({"status":"FETCHING","day":str(day.date())}))
             hours = [day.replace(hour=h) for h in range(24)]
             rows = []
             with ThreadPoolExecutor(max_workers=max(1, args.workers)) as ex:
@@ -194,18 +213,27 @@ def main() -> None:
                     hourly_coverage.append({"hour":futs[fut].isoformat(),"status":status,"ticks":len(r)})
                     rows.extend(r)
                     status_counts[str(status)] = status_counts.get(str(status), 0) + 1
+            day_hours=sorted([x for x in hourly_coverage if x["hour"].startswith(day.date().isoformat())],key=lambda x:x["hour"])
+            if len(day_hours)!=24:raise RuntimeError("HOURLY_COUNT_INCOMPLETE:"+str(day.date()))
             if not rows:
                 empty_days += 1
+                checkpoint_path.write_text(json.dumps({"status":"COMPLETE","ticks":0,"hours":day_hours}))
+                print("DAY_COMPLETE",symbol,day.date(),"ticks=0",flush=True)
                 continue
             rows.sort(key=lambda x: x[0])
             df = pd.DataFrame(rows, columns=['datetime', 'bid_price', 'ask_price', 'bid_size', 'ask_size'])
             df = df.set_index('datetime')
             ticks = wrangler.process(df)
-            if ticks:
+            day_count=len(ticks) if ticks is not None else 0
+            if day_count:
+                checkpoint_path.write_text(json.dumps({"status":"WRITING","day":str(day.date())}))
                 catalog.write_data(ticks)
-                total_ticks += len(ticks)
+                total_ticks += day_count
                 written_days += 1
-                print(f'DAY_COMPLETE {symbol} {day.date()} ticks={len(ticks)} total={total_ticks}', flush=True)
+            else:
+                empty_days += 1
+            checkpoint_path.write_text(json.dumps({"status":"COMPLETE","ticks":day_count,"hours":day_hours}))
+            print("DAY_COMPLETE",symbol,day.date(),"ticks=",day_count,"total=",total_ticks,flush=True)
 
         stats[symbol] = {
             'instrument_id': instrument.id.value,

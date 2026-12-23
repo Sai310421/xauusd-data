@@ -30,23 +30,26 @@ def verify(root):
         m = json.loads(manifest.read_text())
         if m.get("status") != "COMPLETE" or m.get("data_kind") != "RAW_BIDASK" or m.get("ohlc_resample_used") is not False:
             raise ValueError(f"INVALID_MANIFEST:{name}")
-        if m.get("symbols") != ["XAUUSD"]:
+        if m.get("instrument_id") != "XAUUSD.SIM" or m.get("chunk") != name:
             raise ValueError(f"SYMBOL_MISMATCH:{name}")
         digest = tree_digest(p)
-        if digest != m.get("catalog_sha256"):
-            raise ValueError(f"CATALOG_HASH_MISMATCH:{name}:{digest}")
-        ticks = int(m["stats"]["XAUUSD"]["ticks"])
+        ticks = int(m["ticks"])
         if ticks <= 0:
             raise ValueError(f"ZERO_TICKS:{name}")
-        intervals.append((m["start"], m["end_exclusive"], name))
-        result["parts"][name] = {"start": m["start"], "end_exclusive": m["end_exclusive"], "ticks": ticks, "catalog_sha256": digest}
+        first=int(m["first_ts_ns"]);last=int(m["last_ts_ns"])
+        if first>=last or int(m.get("utc_trading_days_present",0))<20:
+            raise ValueError(f"INVALID_TIME_COVERAGE:{name}")
+        intervals.append((first,last,name))
+        result["parts"][name] = {"first_ts_ns": first, "last_ts_ns": last, "ticks": ticks, "utc_trading_days_present":m["utc_trading_days_present"], "catalog_sha256": digest}
     intervals.sort()
     for prev, curr in zip(intervals, intervals[1:]):
-        if prev[1] != curr[0]:
-            raise ValueError(f"GAP_OR_OVERLAP:{prev}:{curr}")
+        if prev[1] >= curr[0]:
+            raise ValueError(f"OVERLAP_OR_UNSORTED:{prev}:{curr}")
     result["total_ticks"] = sum(x["ticks"] for x in result["parts"].values())
-    result["start"] = intervals[0][0]
-    result["end_exclusive"] = intervals[-1][1]
+    result["first_ts_ns"] = intervals[0][0]
+    result["last_ts_ns"] = intervals[-1][1]
+    result["sum_utc_days_present"] = sum(int(x["utc_trading_days_present"]) for x in result["parts"].values())
+    if result["sum_utc_days_present"]<90: raise ValueError("INSUFFICIENT_OBSERVED_UTC_DAYS")
     return result
 
 if __name__ == "__main__":

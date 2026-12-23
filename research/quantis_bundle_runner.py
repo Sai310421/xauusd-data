@@ -46,5 +46,9 @@ def main():
  trades=out["trades"];out["order_count"]=out["runtime_audit"].get("orders_submitted",0);out["fill_count"]=out["runtime_audit"].get("fills",0);out["trade_count"]=len(trades)
  out["total_cost"]=sum(float(x.get("commission",0))+float(x.get("slippage",0))+float(x.get("swap",0)) for x in trades)
  out["cost_model"]={"spread":"RAW_BIDASK_NATIVE","commission_per_lot_side":12.0,"slippage":"ACTUAL_FILL_MINUS_TRIGGER_TOUCH","swap":"0_ONLY_WHEN_NO_ROLLOVER;OTHERWISE_BLOCK","rebates_in_performance":False}
+ # Fail closed if a basket spans a UTC date: no broker swap schedule is registered in this runner.
+ crosses_rollover=any(int(x["entry_time"])//86_400_000_000_000 != int(x["exit_time"])//86_400_000_000_000 for x in trades)
+ out["swap_gate"]={"ready":not crosses_rollover,"crosses_rollover":crosses_rollover}
+ if crosses_rollover:out["status"]="BLOCKED_SWAP_SCHEDULE_REQUIRED"
  p=Path(a.result);p.parent.mkdir(parents=True,exist_ok=True);p.write_text(json.dumps(out,indent=2));print(json.dumps(out,indent=2))
 if __name__=="__main__":main()

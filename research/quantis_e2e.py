@@ -33,29 +33,50 @@ def metrics(trades,equity,initial=1000.0,total_cost=0.0):
       "mae_price":float(t.mae_price.dropna().mean()) if "mae_price" in t and t.mae_price.notna().any() else None,"mfe_price":float(t.mfe_price.dropna().mean()) if "mfe_price" in t and t.mfe_price.notna().any() else None,"excursion_unit":"PRICE" if "mae_price" in t and "mfe_price" in t else None,"expectancy":float(p.mean()),
       "cvar":float(p[p<=q].mean()),"holding_time_sec":float((pd.to_datetime(t.exit_time,utc=True)-pd.to_datetime(t.entry_time,utc=True)).dt.total_seconds().mean()) if "entry_time" in t else None}
 
+def _evidence_sha(obj):
+    x={k:v for k,v in obj.items() if k!="evidence_sha256"}
+    return hashlib.sha256(json.dumps(x,sort_keys=True).encode()).hexdigest()
+
 def wfa(trades,folds=4,selection_provenance=None):
     p=selection_provenance or {}
-    required=("method","candidate_count","selected_params","train_windows","validation_windows","evidence_sha256")
+    required=("method","candidate_count","selected_params","train_windows","validation_windows","fold_results","evidence_sha256")
     missing=[k for k in required if not p.get(k)]
-    if missing:return {"status":"BLOCKED","reason":"wfa_selection_evidence_missing:"+",".join(missing),"folds":[]}
-    if len(p["train_windows"])!=len(p["validation_windows"]):return {"status":"BLOCKED","reason":"wfa_window_count_mismatch","folds":[]}
-    return {"status":"COMPLETE","selection_provenance":p,"folds":[{"train_window":tr,"validation_window":va} for tr,va in zip(p["train_windows"],p["validation_windows"])]}
-
-def oos(trades,f=.2,lock_manifest=None):
-    m=lock_manifest or {}
-    required=("locked_before_selection","cutoff","evidence_sha256")
-    missing=[k for k in required if not m.get(k)]
-    if missing:return {"status":"BLOCKED","reason":"oos_lock_evidence_missing:"+",".join(missing),"untouched_fraction":f,"n":0}
-    if m["locked_before_selection"] is not True:return {"status":"BLOCKED","reason":"oos_not_proven_locked_before_selection","untouched_fraction":f,"n":0}
-    cutoff=pd.to_datetime(m["cutoff"],utc=True);x=[z for z in trades if pd.to_datetime(z["exit_time"],utc=True)>=cutoff]
-    return {"status":"COMPLETE" if x else "INSUFFICIENT","untouched_fraction":f,"lock_manifest":m,"n":len(x),"net":sum(z["pnl"] for z in x)}
+    if missing:return {"status":"BLOCKED","reason":"wfa_evidence_missing:"+",".join(missing),"folds":[]}
+    if p["evidence_sha256"]!=_evidence_sha(p):return {"status":"BLOCKED","reason":"wfa_hash_mismatch","folds":[]}
+    n=len(p["train_windows"])
+    if not n or n!=len(p["validation_windows"]) or n!=len(p["fold_results"]):
+        return {"status":"BLOCKED","reason":"wfa_window_count_mismatch","folds":[]}
+    if p["candidate_count"]<2:return {"status":"BLOCKED","reason":"insufficient_candidate_selection","folds":[]}
+    for i,(train,val,fold) in enumerate(zip(p["train_windows"],p["validation_windows"],p["fold_results"])):
+        tr0,tr1=map(int,train);va0,va1=map(int,val)
+        if not(tr0<tr1<=va0<va1) or fold["train"]!=train or fold["validation"]!=val:
+            return {"status":"BLOCKED","reason":"overlapping_or_inconsistent_wfa_windows","folds":[]}
+        if fold.get("validation_trades",0)<=0 or fold.get("train_trades",0)<=0:
+            return {"status":"INSUFFICIENT","reason":f"fold_{i+1}_zero_trades","folds":[]}
+    if p["selected_params"]!=p["fold_results"][-1]["selected_params"]:
+        return {"status":"BLOCKED","reason":"selected_params_inconsistent","folds":[]}
+    return {"status":"COMPLETE","selection_provenance":p,"folds":p["fold_results"]}
 
 def independent_oos(run):
     r=run.get("oos_selected_result") or {}
     p=run.get("selection_provenance") or {}
     m=run.get("oos_lock_manifest") or {}
-    valid=(r.get("status")=="NAUTILUS_RAW_BIDASK_EXECUTED" and r.get("params")==p.get("selected_params") and m.get("locked_before_selection") is True and bool(m.get("evidence_sha256")) and r.get("trades",0)>0)
-    return {"status":"COMPLETE" if valid else "BLOCKED","n":r.get("trades",0),"net":r.get("net"),"lock_manifest":m,"params":r.get("params")}
+    if not m or m.get("evidence_sha256")!=_evidence_sha(m):
+        return {"status":"BLOCKED","reason":"oos_lock_hash_invalid"}
+    cutoff=int(pd.to_datetime(m["cutoff"],utc=True).value)
+    interval=r.get("covered_interval") or {}
+    valid=(r.get("status")=="NAUTILUS_RAW_BIDASK_EXECUTED"
+        and r.get("params")==p.get("selected_params")
+        and m.get("locked_before_selection") is True
+        and r.get("trades",0)>0 and r.get("raw_event_count",0)>0
+        and r.get("strategy_sha256")==run.get("generated_strategy_sha256")
+        and r.get("engine_version")==run.get("engine_version")
+        and int(interval.get("first_ts_ns") or 0)>=cutoff
+        and int(interval.get("last_ts_ns") or 0)>cutoff)
+    return {"status":"COMPLETE" if valid else "BLOCKED",
+            "reason":None if valid else "independent_oos_evidence_invalid",
+            "n":r.get("trades",0),"net":r.get("net"),
+            "lock_manifest":m,"params":r.get("params"),"covered_interval":interval}
 
 def mc(trades,runs=1000,seed=310421,block_size=None):
     p=np.array([x["pnl"] for x in trades],float)

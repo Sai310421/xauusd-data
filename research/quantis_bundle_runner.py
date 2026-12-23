@@ -13,6 +13,7 @@ from nautilus_trader.model.objects import Money,Quantity
 from nautilus_trader.model.currencies import USD
 from nautilus_trader.model.enums import AccountType,OmsType,BookType
 from nautilus_trader.persistence.catalog import ParquetDataCatalog
+from exness_rollover import crossed_metal_rollovers
 def sha256(p):return hashlib.sha256(Path(p).read_bytes()).hexdigest()
 def num(x):return float(x.as_double()) if hasattr(x,"as_double") else float(x)
 def l1(xs):
@@ -84,10 +85,13 @@ def main():
   raise SystemExit("MARK_TO_MARKET_EQUITY_MISSING")
  # Downstream metrics require chronological mark-to-market equity, not close-only balance snapshots.
  out["equity"].sort(key=lambda x:int(x["time"]))
- out["cost_model"]={"spread":"RAW_BIDASK_NATIVE","commission_per_lot_side":12.0,"slippage":"SIMULATED_FILL_MINUS_TRIGGER_TOUCH","swap":"0_ONLY_WHEN_NO_ROLLOVER;OTHERWISE_BLOCK","rebates_in_performance":False}
+ out["cost_model"]={"spread":"RAW_BIDASK_NATIVE","commission_per_lot_side":12.0,"slippage":"SIMULATED_FILL_MINUS_TRIGGER_TOUCH","swap":"0_ONLY_WHEN_NO_EXNESS_STANDARD_ROLLOVER;OTHERWISE_BLOCK","rebates_in_performance":False}
  # Conservative proxy only: broker rollover schedule is not registered. Any UTC-date-spanning basket is blocked rather than assuming zero swap.
- crosses_rollover=any(int(x["entry_time"])//86_400_000_000_000 != int(x["exit_time"])//86_400_000_000_000 for x in trades)
- out["swap_gate"]={"ready":not crosses_rollover,"crosses_rollover":crosses_rollover}
+ rollover_events=sorted(set(event for trade in trades for event in crossed_metal_rollovers(trade["entry_time"],trade["exit_time"])))
+ crosses_rollover=bool(rollover_events)
+ out["swap_gate"]={"ready":not crosses_rollover,"crosses_rollover":crosses_rollover,"standard_rollover_events":rollover_events,
+                   "schedule_source":"https://get.exness.help/hc/en-us/articles/360014709151-About-swap",
+                   "rate_source":"MISSING_IF_ROLLOVER","account_swap_free_status":"NOT_ASSUMED"}
  if crosses_rollover:out["status"]="BLOCKED_SWAP_SCHEDULE_REQUIRED"
  p=Path(a.result);p.parent.mkdir(parents=True,exist_ok=True);p.write_text(json.dumps(out,indent=2));print(json.dumps({"status":out["status"],"raw_event_count":out["raw_event_count"],"trade_count":out["trade_count"]}),flush=True)
 if __name__=="__main__":main()

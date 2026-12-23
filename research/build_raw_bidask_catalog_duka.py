@@ -72,8 +72,8 @@ def fetch_hour(symbol: str, scale: float, t: dt.datetime):
     if symbol=="XAUUSD" and scheduled_closed_xau(t):
         return [], "SCHEDULED_CLOSED"
     urls = [
-        f'https://datafeed.dukascopy.com/datafeed/{symbol}/{t.year}/{t.month-1:02d}/{t.day:02d}/{t.hour:02d}h_ticks.bi5',
         f'https://www.dukascopy.com/datafeed/{symbol}/{t.year}/{t.month-1:02d}/{t.day:02d}/{t.hour:02d}h_ticks.bi5',
+        f'https://datafeed.dukascopy.com/datafeed/{symbol}/{t.year}/{t.month-1:02d}/{t.day:02d}/{t.hour:02d}h_ticks.bi5',
     ]
     last = None
     for attempt, delay in enumerate((0.0, 2.0, 6.0, 14.0)):
@@ -134,7 +134,7 @@ def main() -> None:
     ap.add_argument('--start', default='2026-07-27')
     ap.add_argument('--days', type=int, default=30)
     ap.add_argument('--catalog', default='catalog/raw_bidask')
-    ap.add_argument('--workers', type=int, default=12)
+    ap.add_argument('--workers', type=int, default=3)
     ap.add_argument('--symbols', nargs='+', default=list(SYMBOLS))
     ap.add_argument('--fresh', action='store_true')
     args = ap.parse_args()

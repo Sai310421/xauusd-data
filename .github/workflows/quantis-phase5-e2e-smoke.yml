@@ -26,14 +26,14 @@ jobs:
           path: catalog/raw_bidask
           key: ${{ env.RAW_CACHE_KEY }}
       - run: python research/raw_bidask_catalog_guard.py --catalog "$RAW_CATALOG" --symbols XAUUSD
-      - name: Seal fixture strategy SHA
+      - name: Verify immutable fixture strategy SHA
         run: |
           python - <<'PY'
           import hashlib,json,pathlib
           p=pathlib.Path("research/quantis_smoke_bundle")
           c=json.loads((p/"runtime_contract.json").read_text())
-          c["strategy_sha256"]=hashlib.sha256((p/"generated_strategy.py").read_bytes()).hexdigest()
-          (p/"runtime_contract.json").write_text(json.dumps(c,indent=2))
+          actual=hashlib.sha256((p/"generated_strategy.py").read_bytes()).hexdigest()
+          assert c.get("strategy_sha256")==actual, (c.get("strategy_sha256"),actual)
           PY
       - name: Execute E2E Raw BidAsk smoke
         run: python research/quantis_bundle_runner.py --bundle research/quantis_smoke_bundle --catalog "$RAW_CATALOG" --result results/quantis/phase5_smoke.json

@@ -59,7 +59,7 @@ def main():
     runrec.update({"initial_balance":1000.0,"source_sha256":sha(source),"strategy_ir_sha256":evidence["strategy_ir_sha256"],
       "generated_strategy_sha256":gsha,"conversion_fidelity":evidence["conversion_fidelity"],"conversion_blockers":evidence["conversion_blockers"],"observed_trading_days":baseline["observed_utc_trading_days"],
       "selection_provenance":provenance,"oos_lock_manifest":lock,"wfa_primary_engine":"NautilusTrader BacktestEngine",
-      "oos_primary_engine":"NautilusTrader BacktestEngine","oos_selected_result":{"net":score(oos_default),"trades":oos_default.get("trade_count",0),"params":oos_default.get("params"),"status":oos_default.get("status")}})
+      "oos_primary_engine":"NautilusTrader BacktestEngine","oos_selected_result":{"net":score(oos_default),"trades":oos_default.get("trade_count",0),"params":oos_default.get("params"),"status":oos_default.get("status"),"covered_interval":oos_default.get("covered_interval"),"raw_event_count":oos_default.get("raw_event_count"),"strategy_sha256":oos_default.get("strategy_sha256"),"engine_version":oos_default.get("engine_version")}})
     result=finalize(runrec,out/"final")
     (out/"wfa_evidence.json").write_text(json.dumps({"provenance":provenance,"oos_lock":lock,"oos_default":runrec["oos_selected_result"]},indent=2))
     print(json.dumps({"decision":result["evaluation"],"metrics":result["metrics"],"wfa":result["wfa"]["status"],"oos":result["oos"]["status"],"mc":result["monte_carlo"]["status"],"dashboard":result["dashboard"]},indent=2,default=str))

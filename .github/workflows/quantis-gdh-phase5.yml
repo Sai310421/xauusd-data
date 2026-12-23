@@ -34,6 +34,12 @@ jobs:
           test "${#C[@]}" -gt 0
           A=(); for x in "${C[@]}"; do A+=(--catalog "$x"); done
           python research/gold_dip_harvest_semantic_reference_raw_bt.py "${A[@]}" --experiment-id phase5
+      - name: Build normalized E2E evidence
+        run: |
+          set -euo pipefail
+          mapfile -t C < <(find catalog -name catalog_manifest.json -printf '%h\n' | sort -u)
+          A=(); for x in "${C[@]}"; do A+=(--catalog "$x"); done
+          python research/quantis_gdh_e2e_evidence.py "${A[@]}" --out results/quantis-gdh/phase5/e2e_evidence.json
       - uses: actions/upload-artifact@v4
         with:
           name: quantis-gdh-phase5-evidence

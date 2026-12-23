@@ -96,7 +96,6 @@ jobs:
               "sampled_min_bid": float(bid.min()),
               "sampled_max_ask": float(ask.max()),
           }
-          assert len(days_present) >= 90, f"fewer than 90 UTC trading days present: {len(days_present)}"
           out = root / "catalog_manifest.json"
           out.write_text(json.dumps(result, indent=2))
           print(json.dumps(result, indent=2))

@@ -25,35 +25,54 @@ def main():
  b=Path(a.bundle);c=json.loads((b/"runtime_contract.json").read_text());sp=b/"generated_strategy.py"
  if c.get("status")!="READY_FOR_RAW_BIDASK_RUNTIME" or c["data"].get("ohlc_fallback") is not False:raise SystemExit("CONTRACT_FAIL_CLOSED")
  if sha256(sp)!=c["strategy_sha256"]:raise SystemExit("STRATEGY_SHA_MISMATCH")
- raw=[];mans=[];inst=None
+ # Read only metadata up front; all quote batches are bounded and replayed once.
+ mans=[];catalogs=[];inst=None
  for root in map(Path,a.catalog):
-  man=json.loads((root/"catalog_manifest.json").read_text());mans.append(man);cat=ParquetDataCatalog(str(root))
-  i=next((x for x in cat.instruments() if c["symbol"] in str(x.id)),None)
+  man=json.loads((root/"catalog_manifest.json").read_text())
+  if man.get("status")!="COMPLETE" or man.get("data_kind")!="RAW_BIDASK" or man.get("ohlc_resample_used") is not False:raise SystemExit("INVALID_RAW_CATALOG")
+  cat=ParquetDataCatalog(str(root));i=next((x for x in cat.instruments() if c["symbol"] in str(x.id)),None)
   if i is None:raise SystemExit("INSTRUMENT_NOT_FOUND")
-  inst=inst or i;
-  bounds={}
-  if a.start_ns is not None:bounds["start"]=a.start_ns
-  if a.end_ns is not None:bounds["end"]=a.end_ns
-  raw.extend(cat.query(data_cls=QuoteTick,identifiers=[i.id.value],**bounds))
-  print(f"CATALOG_LOADED {root} cumulative_ticks={len(raw)}",flush=True)
- raw.sort(key=lambda x:x.ts_event)
- if a.start_ns is not None:raw=[x for x in raw if int(x.ts_event)>=a.start_ns]
- if a.end_ns is not None:raw=[x for x in raw if int(x.ts_event)<a.end_ns]
- if not raw:raise SystemExit("NO_RAW_QUOTE_TICKS")
- observed=len({int(t.ts_event)//86_400_000_000_000 for t in raw})
- if observed<a.min_observed_days:raise SystemExit(f"INSUFFICIENT_TRADING_DAYS:{observed}<{a.min_observed_days}")
+  if inst is not None and str(inst.id)!=str(i.id):raise SystemExit("INSTRUMENT_MISMATCH")
+  inst=inst or i;mans.append(man);catalogs.append((cat,man))
+ minimum=min(int(m["first_ts_ns"]) for m in mans)
+ maximum=max(int(m["last_ts_ns"]) for m in mans)+1
+ first_bound=max(minimum,a.start_ns if a.start_ns is not None else minimum)
+ end_bound=min(maximum,a.end_ns if a.end_ns is not None else maximum)
+ if end_bound<=first_bound:raise SystemExit("NO_RAW_QUOTE_TICKS")
  spec=importlib.util.spec_from_file_location("quantis_generated",sp);m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
  engine=BacktestEngine(config=BacktestEngineConfig(logging=LoggingConfig(log_level="WARNING"),risk_engine=RiskEngineConfig(bypass=True)))
  engine.add_venue(venue=inst.id.venue,oms_type=OmsType.HEDGING,account_type=AccountType.MARGIN,book_type=BookType.L1_MBP,base_currency=USD,starting_balances=[Money(1000,USD)],default_leverage=Decimal("2000"))
- engine.add_instrument(inst);engine.add_data(l1(raw));upl=c.get("units_per_lot")
+ engine.add_instrument(inst);upl=c.get("units_per_lot")
  if upl is None or float(upl)<=0:raise SystemExit("UNITS_PER_LOT_MISSING")
  try: cfg=m.GeneratedConfig(instrument_id=inst.id,units_per_lot=float(upl))
  except TypeError: cfg=m.GeneratedConfig(instrument_id=inst.id)
- params=json.loads(a.params_json);strategy=m.GeneratedStrategy(cfg,params=params);engine.add_strategy(strategy);engine.run();engine.end()
+ params=json.loads(a.params_json);strategy=m.GeneratedStrategy(cfg,params=params);engine.add_strategy(strategy)
+ day_ns=86_400_000_000_000
+ current=(first_bound//day_ns)*day_ns
+ observed_dates=set();event_count=0;actual_first=None;actual_last=None
+ while current<end_bound:
+  lo=max(current,first_bound);hi=min(current+day_ns,end_bound)
+  batch=[]
+  for cat,man in catalogs:
+   if int(man["last_ts_ns"])<lo or int(man["first_ts_ns"])>=hi:continue
+   q=cat.query(data_cls=QuoteTick,identifiers=[inst.id.value],start=lo,end=hi-1)
+   batch.extend(x for x in q if lo<=int(x.ts_event)<hi)
+  if batch:
+   batch.sort(key=lambda x:(int(x.ts_init),int(x.ts_event)))
+   actual_first=int(batch[0].ts_event) if actual_first is None else min(actual_first,int(batch[0].ts_event))
+   actual_last=int(batch[-1].ts_event) if actual_last is None else max(actual_last,int(batch[-1].ts_event))
+   event_count+=len(batch);observed_dates.add(current//day_ns)
+   engine.add_data(l1(batch));engine.run(streaming=True);engine.clear_data()
+   print(f"BT_DAY_COMPLETE day_ns={current} ticks={len(batch)} cumulative={event_count}",flush=True)
+  current+=day_ns
+ engine.end()
+ observed=len(observed_dates)
+ if event_count<=0:raise SystemExit("NO_RAW_QUOTE_TICKS")
+ if observed<a.min_observed_days:raise SystemExit(f"INSUFFICIENT_TRADING_DAYS:{observed}<{a.min_observed_days}")
  out={"status":"NAUTILUS_RAW_BIDASK_EXECUTED","engine":"NautilusTrader BacktestEngine","engine_version":getattr(nautilus_trader,"__version__","unknown"),
-  "symbol":c["symbol"],"timeframe":c["timeframe"],"raw_event_count":len(raw),"observed_utc_trading_days":observed,"minimum_observed_days_required":a.min_observed_days,
+  "symbol":c["symbol"],"timeframe":c["timeframe"],"raw_event_count":event_count,"observed_utc_trading_days":observed,"minimum_observed_days_required":a.min_observed_days,
   "strategy_sha256":c["strategy_sha256"],"catalog_identity":[x.get("catalog_sha256") for x in mans],
-  "covered_interval":{"first_ts_ns":int(raw[0].ts_event),"last_ts_ns":int(raw[-1].ts_event)},
+  "covered_interval":{"first_ts_ns":actual_first,"last_ts_ns":actual_last},
   "compiler_profile":c.get("compiler_profile"),"units_per_lot":float(upl),"params":params,"runtime_audit":getattr(strategy,"audit",{}),"trades":getattr(strategy,"trade_audit",[]),"equity":getattr(strategy,"equity_audit",[])}
  trades=out["trades"];out["order_count"]=out["runtime_audit"].get("orders_submitted",0);out["fill_count"]=out["runtime_audit"].get("fills",0);out["trade_count"]=len(trades)
  out["total_cost"]=sum(float(x.get("commission",0))+float(x.get("slippage",0))+float(x.get("swap",0)) for x in trades)

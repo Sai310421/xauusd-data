@@ -54,7 +54,7 @@ jobs:
           if [[ "$missing" == "1" ]]; then
             mkdir -p /tmp/quantis-master
             gh release download raw-bidask-master-20260225-90bd-v3 \
-              --pattern 'master-catalog-20260225-90bd-*-v1.tar.gz' \
+              --pattern 'master-catalog-20260225-90bd-*-v3.tar.gz' \
               --pattern SHA256SUMS \
               --dir /tmp/quantis-master
             (cd /tmp/quantis-master && sha256sum -c SHA256SUMS)

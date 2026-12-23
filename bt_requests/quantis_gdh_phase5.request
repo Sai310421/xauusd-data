@@ -1,3 +1,6 @@
 run=2026-12-23T10:55:00Z
 strategy=GoldDipHarvest
 phase=5
+
+run=2026-12-24T00:59:00Z
+mode=full_e2e_primary_nautilus

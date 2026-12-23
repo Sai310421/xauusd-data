@@ -5,6 +5,9 @@ on:
     branches: [main]
     paths:
       - 'bt_requests/quantis_gdh_phase5.request'
+concurrency:
+  group: quantis-gdh-full-e2e
+  cancel-in-progress: true
 permissions:
   contents: read
   actions: read

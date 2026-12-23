@@ -7,6 +7,7 @@ on:
       - 'bt_requests/quantis_gdh_phase5.request'
 permissions:
   contents: read
+  actions: read
 env:
   NAUTILUS_VERSION: '1.230.0'
 jobs:
@@ -19,17 +20,53 @@ jobs:
         with: {python-version: '3.12'}
       - run: python -m pip install "nautilus_trader==${NAUTILUS_VERSION}" numpy pandas pyarrow matplotlib pytest
       - name: Restore Raw BidAsk chunk a
+        id: cache_a
         uses: actions/cache/restore@v4
-        with: {path: catalog/xauusd-90bd-a, key: xauusd-raw-bidask-20260225-90bd-a-v2, fail-on-cache-miss: true}
+        with: {path: catalog/xauusd-90bd-a, key: xauusd-raw-bidask-20260225-90bd-a-v2}
+      - name: Recover chunk a from successful catalog run
+        if: steps.cache_a.outputs.cache-hit != 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: xauusd-raw-bidask-20260225-90bd-a
+          path: catalog/xauusd-90bd-a
+          run-id: 51377271667
+          github-token: ${{ github.token }}
       - name: Restore Raw BidAsk chunk b
+        id: cache_b
         uses: actions/cache/restore@v4
-        with: {path: catalog/xauusd-90bd-b, key: xauusd-raw-bidask-20260225-90bd-b-v2, fail-on-cache-miss: true}
+        with: {path: catalog/xauusd-90bd-b, key: xauusd-raw-bidask-20260225-90bd-b-v2}
+      - name: Recover chunk b from successful catalog run
+        if: steps.cache_b.outputs.cache-hit != 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: xauusd-raw-bidask-20260225-90bd-b
+          path: catalog/xauusd-90bd-b
+          run-id: 51377271667
+          github-token: ${{ github.token }}
       - name: Restore Raw BidAsk chunk c
+        id: cache_c
         uses: actions/cache/restore@v4
-        with: {path: catalog/xauusd-90bd-c, key: xauusd-raw-bidask-20260225-90bd-c-v2, fail-on-cache-miss: true}
+        with: {path: catalog/xauusd-90bd-c, key: xauusd-raw-bidask-20260225-90bd-c-v2}
+      - name: Recover chunk c from successful catalog run
+        if: steps.cache_c.outputs.cache-hit != 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: xauusd-raw-bidask-20260225-90bd-c
+          path: catalog/xauusd-90bd-c
+          run-id: 51377271667
+          github-token: ${{ github.token }}
       - name: Restore Raw BidAsk chunk d
+        id: cache_d
         uses: actions/cache/restore@v4
-        with: {path: catalog/xauusd-90bd-d, key: xauusd-raw-bidask-20260225-90bd-d-v2, fail-on-cache-miss: true}
+        with: {path: catalog/xauusd-90bd-d, key: xauusd-raw-bidask-20260225-90bd-d-v2}
+      - name: Recover chunk d from successful catalog run
+        if: steps.cache_d.outputs.cache-hit != 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: xauusd-raw-bidask-20260225-90bd-d
+          path: catalog/xauusd-90bd-d
+          run-id: 51377271667
+          github-token: ${{ github.token }}
       - name: Restore exact EA source bytes and verify identity
         run: |
           base64 -d bt_sources/GoldDipHarvest.mq5.b64 > bt_sources/GoldDipHarvest.mq5

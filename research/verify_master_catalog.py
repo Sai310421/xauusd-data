@@ -19,12 +19,13 @@ def tree_digest(root):
                 h.update(chunk)
     return h.hexdigest()
 
-def verify(root):
-    result = {"source_run_id": SOURCE_RUN, "schema_version": 1, "parts": {}, "legacy_fidelity_warning": "Data builder discarded same-timestamp quotes and accepted 404 empty-hour skips; not yet fully fidelity-certified."}
+def verify(root, version=1, source_run=SOURCE_RUN):
+    result = {"source_run_id": source_run, "schema_version": version, "parts": {},
+              "legacy_fidelity_warning": "Legacy builder discarded same-timestamp quotes; fidelity not certified." if version==1 else None}
     intervals = []
     for name in PARTS:
-        p = root / (PREFIX + name)
-        if not p.is_dir(): p = root / ("xauusd-90bd-" + name)
+        p = root / (PREFIX + (f"v3-{name}" if version==3 else name))
+        if not p.is_dir(): p = root / (f"xauusd-90bd-v3-{name}" if version==3 else f"xauusd-90bd-{name}")
         manifest = p / "catalog_manifest.json"
         if not manifest.is_file():
             raise ValueError(f"MISSING_MANIFEST:{name}")
@@ -34,6 +35,11 @@ def verify(root):
         if m.get("instrument_id") != "XAUUSD.SIM" or m.get("chunk") != name:
             raise ValueError(f"SYMBOL_MISMATCH:{name}")
         digest = tree_digest(p)
+        if version==3:
+            if m.get("catalog_sha256")!=digest:raise ValueError(f"V3_HASH_MISMATCH:{name}")
+            hours=m.get("stats",{}).get("XAUUSD",{}).get("hourly_coverage",[])
+            if len(hours)!=768:raise ValueError(f"V3_HOURLY_INVENTORY_INCOMPLETE:{name}:{len(hours)}")
+            if any(x.get("status") not in (200,404) for x in hours):raise ValueError(f"V3_UNRESOLVED_FETCH:{name}")
         ticks = int(m["ticks"])
         if ticks <= 0:
             raise ValueError(f"ZERO_TICKS:{name}")
@@ -57,7 +63,9 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--root", type=Path, required=True)
     ap.add_argument("--out", type=Path, required=True)
+    ap.add_argument("--version", type=int, choices=(1,3), default=1)
+    ap.add_argument("--source-run", type=int, default=SOURCE_RUN)
     args = ap.parse_args()
-    evidence = verify(args.root)
+    evidence = verify(args.root, args.version, args.source_run)
     args.out.write_text(json.dumps(evidence, indent=2))
     print(json.dumps(evidence, indent=2))

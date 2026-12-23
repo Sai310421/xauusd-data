@@ -40,16 +40,16 @@ class Ref:
         n,lowest,profit=self.survey(bid)
         if n and profit>0:self.close(bid,ts,"TOTAL_POSITIVE");return
         if n>=self.maxp or len(c)<self.ma+3:return
-        r1=rsi_wilder(c[:-1],self.rp);r0=rsi_wilder(c[:-2],self.rp)
+        r1=rsi_wilder(c,self.rp);r0=rsi_wilder(c[:-1],self.rp)
         if r1 is None or r0 is None:return
         crossed=r1<self.rl and r0>=self.rl
         if n==0:
             if not crossed:return
-            sma=sum(c[-self.ma-1:-1])/self.ma
+            sma=sum(c[-self.ma:])/self.ma
             if bid<sma:return
         elif r1>=self.rl:return
         if n:
-            a=atr_wilder(h[:-1],l[:-1],c[:-1],self.ap)
+            a=atr_wilder(h,l,c,self.ap)
             if not a or a<=0:return
             need=a*self.am*(self.growth**(n-1) if self.growth>1 else 1)
             if lowest-ask<need:return

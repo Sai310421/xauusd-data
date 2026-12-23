@@ -81,6 +81,9 @@ class GeneratedStrategy(Strategy):
         units_per_lot=float(self.config.units_per_lot)
         if units_per_lot<=0:raise RuntimeError("mql_lot_to_nautilus_quantity_units_per_lot_missing")
         qty=units/units_per_lot
+        # Charge per-side commission at each actual fill, so open-basket equity
+        # includes already-incurred entry costs rather than deferring them to exit.
+        self.balance-=12.0*qty
         if self._closing and self._basket:
             q=sum(x["qty"] for x in self._basket["entries"]);avg=sum(x["price"]*x["qty"] for x in self._basket["entries"])/q
             self._basket["closed_qty"]=self._basket.get("closed_qty",0.0)+qty
@@ -90,7 +93,7 @@ class GeneratedStrategy(Strategy):
                 entry_slip=sum(max(0.0,x["price"]-x.get("expected",x["price"]))*x["qty"]*units_per_lot for x in self._basket["entries"])
                 exit_slip=max(0.0,(self._expected_exit if self._expected_exit is not None else exit_px)-exit_px)*q*units_per_lot
                 slippage=entry_slip+exit_slip
-                self.balance+=gross-commission
+                self.balance+=gross
                 self.trade_audit.append({"entry_time":self._basket["entry_ts"],"exit_time":ts,"entry":avg,"exit":exit_px,"qty":q,
                   "gross_pnl":gross,"commission":commission,"slippage":slippage,"slippage_policy":"SIMULATED_FILL_MINUS_TRIGGER_TOUCH","swap":0.0,"pnl":gross-commission,
                   "mae_price":self._basket["mae"],"mfe_price":self._basket["mfe"],"excursion_unit":"PRICE"})

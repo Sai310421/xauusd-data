@@ -4,3 +4,5 @@ phase=5
 
 run=2026-12-24T00:59:00Z
 mode=full_e2e_primary_nautilus
+
+# diagnostic E2E after compiler and OOS repairs; legacy catalog not certified

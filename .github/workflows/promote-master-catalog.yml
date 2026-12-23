@@ -1,0 +1,47 @@
+name: Promote verified Raw BidAsk 90d to Master Catalog Release
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [bt_requests/promote_master_catalog.request]
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: master-catalog-promotion
+  cancel-in-progress: false
+jobs:
+  promote:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - name: Download four existing successful catalog artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: xauusd-raw-bidask-20260225-90bd-*
+          path: master-staging
+          merge-multiple: false
+          run-id: 51377271667
+          github-token: ${{ github.token }}
+      - name: Verify exact manifest and catalog hashes before promotion
+        run: python research/verify_master_catalog.py --root master-staging --out master-staging/master_manifest.json
+      - name: Package immutable-versioned chunks
+        run: |
+          for x in a b c d; do
+            tar -czf "master-catalog-20260225-90bd-${x}-v1.tar.gz" -C master-staging "xauusd-raw-bidask-20260225-90bd-${x}"
+            sha256sum "master-catalog-20260225-90bd-${x}-v1.tar.gz" >> SHA256SUMS
+          done
+          cp master-staging/master_manifest.json master_manifest.json
+      - name: Publish pinned Master Catalog release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="raw-bidask-master-20260225-90bd-v1"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Release already exists; fail closed to prevent accidental overwrite"
+            exit 1
+          fi
+          gh release create "$tag" master-catalog-20260225-90bd-*-v1.tar.gz SHA256SUMS master_manifest.json --title "Raw BidAsk Master 20260225 90bd v1" --notes "Catalog derived from successful Actions run 51377271667; verified chunk hashes. Legacy data fidelity caveats remain in manifest."

@@ -47,10 +47,13 @@ def main():
   "symbol":c["symbol"],"timeframe":c["timeframe"],"raw_event_count":len(raw),"observed_utc_trading_days":observed,"minimum_observed_days_required":a.min_observed_days,
   "strategy_sha256":c["strategy_sha256"],"catalog_identity":[x.get("catalog_sha256") for x in mans],
   "covered_interval":{"first_ts_ns":int(raw[0].ts_event),"last_ts_ns":int(raw[-1].ts_event)},
-  "compiler_profile":c.get("compiler_profile"),"units_per_lot":float(upl),"runtime_audit":getattr(strategy,"audit",{}),"trades":getattr(strategy,"trade_audit",[])}
+  "compiler_profile":c.get("compiler_profile"),"units_per_lot":float(upl),"runtime_audit":getattr(strategy,"audit",{}),"trades":getattr(strategy,"trade_audit",[]),"equity":getattr(strategy,"equity_audit",[])}
  trades=out["trades"];out["order_count"]=out["runtime_audit"].get("orders_submitted",0);out["fill_count"]=out["runtime_audit"].get("fills",0);out["trade_count"]=len(trades)
  out["total_cost"]=sum(float(x.get("commission",0))+float(x.get("slippage",0))+float(x.get("swap",0)) for x in trades)
- out["equity"]=[{"time":int(x["exit_time"]),"equity":1000.0+sum(float(z["pnl"]) for z in trades[:i+1])} for i,x in enumerate(trades)]
+ if not out["equity"]:
+  raise SystemExit("MARK_TO_MARKET_EQUITY_MISSING")
+ # Downstream metrics require chronological mark-to-market equity, not close-only balance snapshots.
+ out["equity"].sort(key=lambda x:int(x["time"]))
  out["cost_model"]={"spread":"RAW_BIDASK_NATIVE","commission_per_lot_side":12.0,"slippage":"SIMULATED_FILL_MINUS_TRIGGER_TOUCH","swap":"0_ONLY_WHEN_NO_ROLLOVER;OTHERWISE_BLOCK","rebates_in_performance":False}
  # Conservative proxy only: broker rollover schedule is not registered. Any UTC-date-spanning basket is blocked rather than assuming zero swap.
  crosses_rollover=any(int(x["entry_time"])//86_400_000_000_000 != int(x["exit_time"])//86_400_000_000_000 for x in trades)

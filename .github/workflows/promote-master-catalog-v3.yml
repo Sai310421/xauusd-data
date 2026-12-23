@@ -1,0 +1,53 @@
+name: Promote verified Raw BidAsk v3 Master Catalog
+on:
+  workflow_run:
+    workflows: [XAUUSD 90 Business-Day Raw BidAsk Nautilus Catalog v3 fidelity]
+    types: [completed]
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: master-catalog-v3-promotion
+  cancel-in-progress: false
+jobs:
+  promote:
+    if: github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - name: Download all four validated v3 catalogs
+        uses: actions/download-artifact@v4
+        with:
+          pattern: xauusd-raw-bidask-20260225-90bd-v3-*
+          path: master-staging
+          merge-multiple: false
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+      - name: Verify every v3 catalog byte and hourly coverage
+        run: |
+          python research/verify_master_catalog.py \
+            --version 3 --source-run ${{ github.event.workflow_run.id }} \
+            --root master-staging --out master-staging/master_manifest.json
+      - name: Package pinned release assets
+        run: |
+          set -euo pipefail
+          for x in a b c d; do
+            tar -czf "master-catalog-20260225-90bd-$x-v3.tar.gz" -C master-staging "xauusd-raw-bidask-20260225-90bd-v3-$x"
+            sha256sum "master-catalog-20260225-90bd-$x-v3.tar.gz" >> SHA256SUMS
+          done
+          cp master-staging/master_manifest.json master_manifest.json
+      - name: Publish non-overwriting verified v3 Master Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=raw-bidask-master-20260225-90bd-v3
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "V3 release already exists: no implicit overwrite"; exit 1
+          fi
+          gh release create "$tag" master-catalog-20260225-90bd-*-v3.tar.gz SHA256SUMS master_manifest.json \
+            --title "Raw BidAsk Master 20260225 90bd v3" \
+            --notes "Strict v3 catalog: same-timestamp quote retention, strict BI5 parse, full hour inventory, file hash verification."

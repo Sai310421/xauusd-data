@@ -10,6 +10,7 @@ import struct
 import time
 import urllib.error
 import urllib.request
+from zoneinfo import ZoneInfo
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
@@ -58,7 +59,18 @@ def iter_days(start: dt.datetime, days: int):
         yield start + dt.timedelta(days=i)
 
 
+def scheduled_closed_xau(t: dt.datetime) -> bool:
+    """Dukascopy XAU: Sun 18:00 to Fri 17:00 America/New_York;
+    Mon-Thu daily break 17:00-18:00, DST handled by IANA zoneinfo.
+    This is a session rule, not an HTTP 503=missing-data heuristic.
+    """
+    local=t.astimezone(ZoneInfo("America/New_York"))
+    wd=local.weekday()
+    return wd==5 or (wd==6 and local.hour<18) or (wd==4 and local.hour>=17) or (wd in (0,1,2,3) and local.hour==17)
+
 def fetch_hour(symbol: str, scale: float, t: dt.datetime):
+    if symbol=="XAUUSD" and scheduled_closed_xau(t):
+        return [], "SCHEDULED_CLOSED"
     urls = [
         f'https://datafeed.dukascopy.com/datafeed/{symbol}/{t.year}/{t.month-1:02d}/{t.day:02d}/{t.hour:02d}h_ticks.bi5',
         f'https://www.dukascopy.com/datafeed/{symbol}/{t.year}/{t.month-1:02d}/{t.day:02d}/{t.hour:02d}h_ticks.bi5',
@@ -177,7 +189,7 @@ def main() -> None:
                 for fut in as_completed(futs):
                     r, status = fut.result()
                     print(f"HEARTBEAT {symbol} {futs[fut].isoformat()} status={status} ticks={len(r)}", flush=True)
-                    if status not in (200, 404):
+                    if status not in (200, "SCHEDULED_CLOSED"):
                         raise RuntimeError(f"UNRESOLVED_HOUR {symbol} {futs[fut]} status={status}")
                     hourly_coverage.append({"hour":futs[fut].isoformat(),"status":status,"ticks":len(r)})
                     rows.extend(r)
@@ -219,7 +231,7 @@ def main() -> None:
         'bar_policy': 'Nautilus INTERNAL bars built directly from raw QuoteTick stream; execution remains QuoteTick based',
         'instrument_provider': 'public-model CurrencyPair constructor; no nautilus_trader.testkit dependency',
         'catalog_write_api': 'ParquetDataCatalog.write_data',
-        'fetch_policy': '404 empty-hour skip; 429/5xx backoff; workers default 12',
+        'fetch_policy': 'Dukascopy XAU NY 18:00-17:00 session; scheduled closed skipped; open-hour 404/429/5xx fail after bounded retry',
         'stats': stats,
         'missing_symbols': missing,
     }

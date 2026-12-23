@@ -17,7 +17,7 @@ jobs:
   raw-bidask-catalog:
     strategy:
       fail-fast: false
-      max-parallel: 4
+      max-parallel: 2
       matrix:
         include:
           - name: a
@@ -33,7 +33,7 @@ jobs:
             start: '2026-06-01'
             days: 32
     runs-on: ubuntu-24.04
-    timeout-minutes: 180
+    timeout-minutes: 240
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -57,7 +57,7 @@ jobs:
             --start "${{ matrix.start }}" \
             --days "${{ matrix.days }}" \
             --catalog "catalog/xauusd-90bd-v3-${{ matrix.name }}" \
-            --workers 12 \
+            --workers 3 \
             --symbols XAUUSD \
             --fresh
       - name: Validate Raw BidAsk catalog

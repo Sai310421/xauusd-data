@@ -42,6 +42,6 @@ def main():
  out={"status":"NAUTILUS_RAW_BIDASK_EXECUTED","engine":"NautilusTrader BacktestEngine","engine_version":getattr(nautilus_trader,"__version__","unknown"),
   "symbol":c["symbol"],"timeframe":c["timeframe"],"raw_event_count":len(raw),"observed_utc_trading_days":observed,
   "strategy_sha256":c["strategy_sha256"],"catalog_identity":[x.get("catalog_sha256") for x in mans],
-  "compiler_profile":c.get("compiler_profile"),"runtime_audit":getattr(strategy,"audit",{})}
+  "compiler_profile":c.get("compiler_profile"),"runtime_audit":getattr(strategy,"audit",{}),"trades":getattr(strategy,"trade_audit",[])}
  p=Path(a.result);p.parent.mkdir(parents=True,exist_ok=True);p.write_text(json.dumps(out,indent=2));print(json.dumps(out,indent=2))
 if __name__=="__main__":main()

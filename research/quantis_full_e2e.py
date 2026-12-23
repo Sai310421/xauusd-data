@@ -13,7 +13,9 @@ def run(bundle,catalogs,out,params=None,start=None,end=None,min_days=1):
     if params:cmd+=["--params-json",json.dumps(params,separators=(",",":"))]
     if start is not None:cmd+=["--start-ns",str(int(start))]
     if end is not None:cmd+=["--end-ns",str(int(end))]
+    print(f"BT_START {out} params={params} start={start} end={end}",flush=True)
     subprocess.run(cmd,check=True,stdout=subprocess.DEVNULL)
+    print(f"BT_COMPLETE {out}",flush=True)
     return json.loads(Path(out).read_text())
 
 def score(x):
@@ -41,7 +43,7 @@ def main():
         scored.sort(key=lambda z:z[0],reverse=True);best=scored[0]
         v=run(bundle,a.catalog,out/f"wfa_validation_{i}.json",best[1],va0,va1,1)
         folds.append({"fold":i+1,"train":[tr0,tr1],"validation":[va0,va1],"selected_params":best[1],"train_net":best[0],"train_trades":best[2],"validation_net":score(v),"validation_trades":v.get("trade_count",0)})
-    oos_default=run(bundle,a.catalog,out/"oos_default.json",{},oos_cut,last+1,1)
+    oos_default=run(bundle,a.catalog,out/"oos_selected.json",folds[-1]["selected_params"],oos_cut,last+1,1)
     provenance={"method":"EXPANDING_WINDOW_NAUTILUS_PARAMETER_SELECTION","candidate_count":len(candidates),"selected_params":folds[-1]["selected_params"],
       "train_windows":[x["train"] for x in folds],"validation_windows":[x["validation"] for x in folds],"fold_results":folds}
     provenance["evidence_sha256"]=hashlib.sha256(json.dumps(provenance,sort_keys=True).encode()).hexdigest()
@@ -51,8 +53,8 @@ def main():
     runrec.update({"initial_balance":1000.0,"source_sha256":sha(source),"strategy_ir_sha256":evidence["strategy_ir_sha256"],
       "generated_strategy_sha256":gsha,"conversion_fidelity":evidence["conversion_fidelity"],"conversion_blockers":evidence["conversion_blockers"],"observed_trading_days":baseline["observed_utc_trading_days"],
       "selection_provenance":provenance,"oos_lock_manifest":lock,"wfa_primary_engine":"NautilusTrader BacktestEngine",
-      "oos_primary_engine":"NautilusTrader BacktestEngine","oos_default_result":{"net":score(oos_default),"trades":oos_default.get("trade_count",0)}})
+      "oos_primary_engine":"NautilusTrader BacktestEngine","oos_selected_result":{"net":score(oos_default),"trades":oos_default.get("trade_count",0),"params":oos_default.get("params"),"status":oos_default.get("status")}})
     result=finalize(runrec,out/"final")
-    (out/"wfa_evidence.json").write_text(json.dumps({"provenance":provenance,"oos_lock":lock,"oos_default":runrec["oos_default_result"]},indent=2))
+    (out/"wfa_evidence.json").write_text(json.dumps({"provenance":provenance,"oos_lock":lock,"oos_default":runrec["oos_selected_result"]},indent=2))
     print(json.dumps({"decision":result["evaluation"],"metrics":result["metrics"],"wfa":result["wfa"]["status"],"oos":result["oos"]["status"],"mc":result["monte_carlo"]["status"],"dashboard":result["dashboard"]},indent=2,default=str))
 if __name__=="__main__":main()

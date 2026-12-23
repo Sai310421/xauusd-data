@@ -1,0 +1,58 @@
+"""Fast fail-closed source, WFA/OOS and catalog-contract regressions."""
+import hashlib
+import json
+import sys
+from pathlib import Path
+sys.path.insert(0,str(Path(__file__).parent))
+from quantis_e2e import wfa,independent_oos
+from verify_master_catalog import tree_digest
+
+def sha(x):
+    return hashlib.sha256(json.dumps(x,sort_keys=True).encode()).hexdigest()
+
+def test_evidence():
+    p={"method":"EXPANDING_WINDOW_NAUTILUS_PARAMETER_SELECTION","candidate_count":3,
+       "selected_params":{"Inp_RsiBuyLevel":24},
+       "train_windows":[[10,40],[10,60]],
+       "validation_windows":[[40,60],[60,80]],
+       "fold_results":[
+           {"train":[10,40],"validation":[40,60],"selected_params":{"Inp_RsiBuyLevel":22},"train_trades":4,"validation_trades":2},
+           {"train":[10,60],"validation":[60,80],"selected_params":{"Inp_RsiBuyLevel":24},"train_trades":6,"validation_trades":3}]}
+    p["evidence_sha256"]=sha(p)
+    assert wfa([],selection_provenance=p)["status"]=="COMPLETE"
+    broken=json.loads(json.dumps(p))
+    broken["selected_params"]["Inp_RsiBuyLevel"]=99
+    assert wfa([],selection_provenance=broken)["status"]=="BLOCKED"
+    lock={"locked_before_selection":True,"cutoff":"1970-01-01 00:00:00.000000080+00:00"}
+    lock["evidence_sha256"]=sha(lock)
+    payload={"status":"NAUTILUS_RAW_BIDASK_EXECUTED","params":{"Inp_RsiBuyLevel":24},
+             "trades":2,"raw_event_count":200,"strategy_sha256":"generated","engine_version":"1.230.0",
+             "covered_interval":{"first_ts_ns":80,"last_ts_ns":90},"net":2.0}
+    run={"selection_provenance":p,"oos_lock_manifest":lock,"oos_selected_result":payload,
+         "generated_strategy_sha256":"generated","engine_version":"1.230.0"}
+    assert independent_oos(run)["status"]=="COMPLETE"
+    payload["params"]={"Inp_RsiBuyLevel":99}
+    assert independent_oos(run)["status"]=="BLOCKED"
+
+def test_source():
+    import base64
+    p=Path("bt_sources/GoldDipHarvest.mq5.b64")
+    source=base64.b64decode(p.read_text())
+    assert hashlib.sha256(source).hexdigest()=="54a0c8fa8c32f97c5b01886bb7b1da4264575d8c375b35f84d7d37eb85122081"
+
+def test_hash_identity():
+    import tempfile
+    with tempfile.TemporaryDirectory() as d:
+        root=Path(d)
+        (root/"data.bin").write_bytes(b"original")
+        first=tree_digest(root)
+        (root/"catalog_manifest.json").write_text("{}")
+        assert tree_digest(root)==first
+        (root/"data.bin").write_bytes(b"modified")
+        assert tree_digest(root)!=first
+
+if __name__=="__main__":
+    test_source()
+    test_hash_identity()
+    test_evidence()
+    print("QUANTIS_FAST_REGRESSION_PASS")

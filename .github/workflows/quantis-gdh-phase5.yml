@@ -72,6 +72,7 @@ jobs:
       - name: Restore exact EA source bytes and verify identity
         run: |
           base64 -d bt_sources/GoldDipHarvest.mq5.b64 > bt_sources/GoldDipHarvest.mq5
+          sha256sum bt_sources/GoldDipHarvest.mq5
           test "$(sha256sum bt_sources/GoldDipHarvest.mq5 | cut -d' ' -f1)" = "54a0c8fa8c32f97c5b01886bb7b1da4264575d8c375b35f84d7d37eb85122081"
       - name: Compile source through QUANTIS Parser IR and Nautilus compiler
         env:

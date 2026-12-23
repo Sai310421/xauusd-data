@@ -50,7 +50,11 @@ def main():
     provenance["evidence_sha256"]=hashlib.sha256(json.dumps(provenance,sort_keys=True).encode()).hexdigest()
     lock={"locked_before_selection":True,"cutoff":str(__import__("pandas").to_datetime(oos_cut,unit="ns",utc=True)),"policy":"LAST_20_PERCENT_TIME_HELD_OUT_FROM_WFA"}
     lock["evidence_sha256"]=hashlib.sha256(json.dumps(lock,sort_keys=True).encode()).hexdigest()
+    pinned=json.loads((out/"current_catalog_manifest.json").read_text())
     runrec=baseline
+    runrec["catalog_identity"]=[pinned["parts"][name]["catalog_sha256"] for name in "abcd"]
+    if len(set(runrec["catalog_identity"]))!=4 or not all(runrec["catalog_identity"]):
+        raise RuntimeError("MASTER_CATALOG_INTEGRITY_EVIDENCE_MISSING")
     runrec.update({"initial_balance":1000.0,"source_sha256":sha(source),"strategy_ir_sha256":evidence["strategy_ir_sha256"],
       "generated_strategy_sha256":gsha,"conversion_fidelity":evidence["conversion_fidelity"],"conversion_blockers":evidence["conversion_blockers"],"observed_trading_days":baseline["observed_utc_trading_days"],
       "selection_provenance":provenance,"oos_lock_manifest":lock,"wfa_primary_engine":"NautilusTrader BacktestEngine",

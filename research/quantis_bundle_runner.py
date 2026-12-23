@@ -30,7 +30,12 @@ def main():
   man=json.loads((root/"catalog_manifest.json").read_text());mans.append(man);cat=ParquetDataCatalog(str(root))
   i=next((x for x in cat.instruments() if c["symbol"] in str(x.id)),None)
   if i is None:raise SystemExit("INSTRUMENT_NOT_FOUND")
-  inst=inst or i;raw.extend(cat.query(data_cls=QuoteTick,identifiers=[i.id.value]))
+  inst=inst or i;
+  bounds={}
+  if a.start_ns is not None:bounds["start"]=a.start_ns
+  if a.end_ns is not None:bounds["end"]=a.end_ns
+  raw.extend(cat.query(data_cls=QuoteTick,identifiers=[i.id.value],**bounds))
+  print(f"CATALOG_LOADED {root} cumulative_ticks={len(raw)}",flush=True)
  raw.sort(key=lambda x:x.ts_event)
  if a.start_ns is not None:raw=[x for x in raw if int(x.ts_event)>=a.start_ns]
  if a.end_ns is not None:raw=[x for x in raw if int(x.ts_event)<a.end_ns]
@@ -61,5 +66,5 @@ def main():
  crosses_rollover=any(int(x["entry_time"])//86_400_000_000_000 != int(x["exit_time"])//86_400_000_000_000 for x in trades)
  out["swap_gate"]={"ready":not crosses_rollover,"crosses_rollover":crosses_rollover}
  if crosses_rollover:out["status"]="BLOCKED_SWAP_SCHEDULE_REQUIRED"
- p=Path(a.result);p.parent.mkdir(parents=True,exist_ok=True);p.write_text(json.dumps(out,indent=2));print(json.dumps(out,indent=2))
+ p=Path(a.result);p.parent.mkdir(parents=True,exist_ok=True);p.write_text(json.dumps(out,indent=2));print(json.dumps({"status":out["status"],"raw_event_count":out["raw_event_count"],"trade_count":out["trade_count"]}),flush=True)
 if __name__=="__main__":main()

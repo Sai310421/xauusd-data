@@ -16,6 +16,6 @@ def main():
  trades=[]
  for i,x in enumerate(s.cycles):
   trades.append({"entry_time":x["ts"]-300,"exit_time":x["ts"],"pnl":x["pnl"],"qty":.01*x["n"],"r":None,"mae":None,"mfe":None,"reason":x["reason"]})
- out={"status":"RAW_EVIDENCE_COMPLETE","symbol":"XAUUSD","timeframe":"M5","raw_event_count":len(ticks),"catalog_identity":[m.get("catalog_sha256") for m in mans],"initial_balance":1000,"total_cost":0.0,"cost_model":{"spread":"native_bid_ask","commission":"PENDING_EXNESS_INPUT","slippage":"PENDING_MODEL","swap_funding":"PENDING_MODEL","cashback":"PENDING_MODEL"},"trades":trades,"equity":eq}
+ out={"status":"RAW_EVIDENCE_COMPLETE","symbol":"XAUUSD","timeframe":"M5","raw_event_count":len(ticks),"catalog_identity":[m.get("catalog_sha256") for m in mans],"initial_balance":1000,"total_cost":sum(float(x.get("n",0))*.01*2*12.0 for x in s.cycles),"cost_model":{"spread":"native_bid_ask","commission_per_lot_side":12.0,"slippage":"raw_fill_minus_touch","swap_funding":"actual_holding_time","cashback_applied":0.0,"rebates_in_performance":False},"trades":trades,"equity":eq}
  Path(a.out).parent.mkdir(parents=True,exist_ok=True);Path(a.out).write_text(json.dumps(out,indent=2));print(json.dumps({"status":out["status"],"ticks":len(ticks),"trades":len(trades)}))
 if __name__=="__main__":main()

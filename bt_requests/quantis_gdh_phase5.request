@@ -12,3 +12,5 @@ mode=full_e2e_primary_nautilus
 # restore verified canonical source then E2E 2026-12-24
 
 # pine parser dependency sync and source semantics correction
+
+# streaming daily quote batches and source-equivalent newbar gates

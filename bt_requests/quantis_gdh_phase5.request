@@ -10,3 +10,5 @@ mode=full_e2e_primary_nautilus
 # fingerprint gate diagnosis 2026-12-24
 
 # restore verified canonical source then E2E 2026-12-24
+
+# pine parser dependency sync and source semantics correction

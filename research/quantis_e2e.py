@@ -50,6 +50,13 @@ def oos(trades,f=.2,lock_manifest=None):
     cutoff=pd.to_datetime(m["cutoff"],utc=True);x=[z for z in trades if pd.to_datetime(z["exit_time"],utc=True)>=cutoff]
     return {"status":"COMPLETE" if x else "INSUFFICIENT","untouched_fraction":f,"lock_manifest":m,"n":len(x),"net":sum(z["pnl"] for z in x)}
 
+def independent_oos(run):
+    r=run.get("oos_selected_result") or {}
+    p=run.get("selection_provenance") or {}
+    m=run.get("oos_lock_manifest") or {}
+    valid=(r.get("status")=="NAUTILUS_RAW_BIDASK_EXECUTED" and r.get("params")==p.get("selected_params") and m.get("locked_before_selection") is True and bool(m.get("evidence_sha256")) and r.get("trades",0)>0)
+    return {"status":"COMPLETE" if valid else "BLOCKED","n":r.get("trades",0),"net":r.get("net"),"lock_manifest":m,"params":r.get("params")}
+
 def mc(trades,runs=1000,seed=310421,block_size=None):
     p=np.array([x["pnl"] for x in trades],float)
     n=len(p)
@@ -77,7 +84,7 @@ def dashboard(run,path):
 def finalize(run,out_dir):
     out=Path(out_dir);out.mkdir(parents=True,exist_ok=True)
     run.setdefault("run_id","quantis-"+uuid.uuid4().hex)
-    run["metrics"]=metrics(run["trades"],run["equity"],run.get("initial_balance",1000),run.get("total_cost",0));run["wfa"]=wfa(run["trades"],selection_provenance=run.get("selection_provenance"));run["oos"]=oos(run["trades"],lock_manifest=run.get("oos_lock_manifest"));run["monte_carlo"]=mc(run["trades"])
+    run["metrics"]=metrics(run["trades"],run["equity"],run.get("initial_balance",1000),run.get("total_cost",0));run["wfa"]=wfa(run["trades"],selection_provenance=run.get("selection_provenance"));run["oos"]=independent_oos(run);run["monte_carlo"]=mc(run["trades"])
     reasons=[]
     for x in ("wfa","oos","monte_carlo"):
         if run[x]["status"]!="COMPLETE":reasons.append(x+"_incomplete")
@@ -86,7 +93,8 @@ def finalize(run,out_dir):
     required_evidence=("source_sha256","strategy_ir_sha256","generated_strategy_sha256","raw_event_count","engine","engine_version","cost_model","catalog_identity","covered_interval","order_count","fill_count","conversion_fidelity","units_per_lot")
     for k in required_evidence:
         if not run.get(k):reasons.append(k+"_missing")
-    if run.get("swap_gate",{}).get("ready") is False:reasons.append("swap_schedule_required")
+    if run.get("conversion_blockers"):reasons.append("conversion_blockers_present")
+    if run.get("swap_gate",{}).get("ready") is not True:reasons.append("swap_schedule_required")
     if run.get("observed_trading_days",0)<90:reasons.append("insufficient_observed_trading_days")
     if run.get("trade_count",len(run.get("trades",[])))<=0:reasons.append("zero_trades")
     if run.get("order_count",0)<run.get("trade_count",0):reasons.append("order_trade_count_inconsistent")

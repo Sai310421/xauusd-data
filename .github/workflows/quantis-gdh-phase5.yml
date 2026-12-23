@@ -18,13 +18,13 @@ jobs:
       - uses: actions/setup-python@v5
         with: {python-version: '3.12'}
       - run: python -m pip install "nautilus_trader==${NAUTILUS_VERSION}" numpy pandas pyarrow
-      - name: Restore four 90d Raw BidAsk chunks
+      - name: Restore four 90-business-day coverage Raw BidAsk chunks
         uses: actions/cache/restore@v4
         with:
           path: catalog
           key: quantis-gdh-never-exact
           restore-keys: |
-            xauusd-raw-bidask-20260225-90d-
+            xauusd-raw-bidask-20260225-90bd-
       - name: Inventory
         run: find catalog -name catalog_manifest.json -print
       - name: Run semantic reference
@@ -34,12 +34,9 @@ jobs:
           test "${#C[@]}" -gt 0
           A=(); for x in "${C[@]}"; do A+=(--catalog "$x"); done
           python research/gold_dip_harvest_semantic_reference_raw_bt.py "${A[@]}" --experiment-id phase5
-      - name: Build normalized E2E evidence
+      - name: Reference oracle only
         run: |
-          set -euo pipefail
-          mapfile -t C < <(find catalog -name catalog_manifest.json -printf '%h\n' | sort -u)
-          A=(); for x in "${C[@]}"; do A+=(--catalog "$x"); done
-          python research/quantis_gdh_e2e_evidence.py "${A[@]}" --out results/quantis-gdh/phase5/e2e_evidence.json
+          echo "Reference output is parity-only and MUST NOT be promoted as primary QUANTIS E2E evidence."
       - uses: actions/upload-artifact@v4
         with:
           name: quantis-gdh-phase5-evidence

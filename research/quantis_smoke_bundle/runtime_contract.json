@@ -13,8 +13,9 @@
     "nautilus_type": "QuoteTick",
     "ohlc_fallback": false
   },
-  "strategy_sha256": "PLACEHOLDER",
+  "strategy_sha256": "b2b462bd79852c35096d31aa0f6a53a04d552c14",
   "chronology": "QUOTE_TICK_CAUSAL",
   "bid_ask_policy": "BUY@ASK SELL@BID; exits liquidate on opposite side",
-  "fail_closed": true
+  "fail_closed": true,
+  "units_per_lot": 100
 }

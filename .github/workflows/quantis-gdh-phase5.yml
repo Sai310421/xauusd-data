@@ -1,4 +1,4 @@
-name: QUANTIS GoldDipHarvest Phase5 Raw BidAsk
+name: QUANTIS GoldDipHarvest Full Raw BidAsk E2E
 on:
   workflow_dispatch:
   push:
@@ -10,35 +10,59 @@ permissions:
 env:
   NAUTILUS_VERSION: '1.230.0'
 jobs:
-  gdh-phase5:
+  full-e2e:
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: {python-version: '3.12'}
-      - run: python -m pip install "nautilus_trader==${NAUTILUS_VERSION}" numpy pandas pyarrow
-      - name: Restore four 90-business-day coverage Raw BidAsk chunks
+      - run: python -m pip install "nautilus_trader==${NAUTILUS_VERSION}" numpy pandas pyarrow matplotlib pytest
+      - name: Restore Raw BidAsk chunk a
         uses: actions/cache/restore@v4
-        with:
-          path: catalog
-          key: quantis-gdh-never-exact
-          restore-keys: |
-            xauusd-raw-bidask-20260225-90bd-
-      - name: Inventory
-        run: find catalog -name catalog_manifest.json -print
-      - name: Run semantic reference
+        with: {path: catalog/xauusd-90bd-a, key: xauusd-raw-bidask-20260225-90bd-a-v2, fail-on-cache-miss: true}
+      - name: Restore Raw BidAsk chunk b
+        uses: actions/cache/restore@v4
+        with: {path: catalog/xauusd-90bd-b, key: xauusd-raw-bidask-20260225-90bd-b-v2, fail-on-cache-miss: true}
+      - name: Restore Raw BidAsk chunk c
+        uses: actions/cache/restore@v4
+        with: {path: catalog/xauusd-90bd-c, key: xauusd-raw-bidask-20260225-90bd-c-v2, fail-on-cache-miss: true}
+      - name: Restore Raw BidAsk chunk d
+        uses: actions/cache/restore@v4
+        with: {path: catalog/xauusd-90bd-d, key: xauusd-raw-bidask-20260225-90bd-d-v2, fail-on-cache-miss: true}
+      - name: Restore exact EA source bytes and verify identity
         run: |
-          set -euo pipefail
-          mapfile -t C < <(find catalog -name catalog_manifest.json -printf '%h\n' | sort -u)
-          test "${#C[@]}" -gt 0
-          A=(); for x in "${C[@]}"; do A+=(--catalog "$x"); done
-          python research/gold_dip_harvest_semantic_reference_raw_bt.py "${A[@]}" --experiment-id phase5
-      - name: Reference oracle only
+          base64 -d bt_sources/GoldDipHarvest.mq5.b64 > bt_sources/GoldDipHarvest.mq5
+          test "$(sha256sum bt_sources/GoldDipHarvest.mq5 | cut -d' ' -f1)" = "54a0c8fa8c32f97c5b01886bb7b1da4264575d8c375b35f84d7d37eb85122081"
+      - name: Compile source through QUANTIS Parser IR and Nautilus compiler
+        env:
+          PYTHONPATH: research/quantis_compiler
         run: |
-          echo "Reference output is parity-only and MUST NOT be promoted as primary QUANTIS E2E evidence."
+          python research/quantis_compiler/quantis_compile.py bt_sources/GoldDipHarvest.mq5 --out results/quantis-gdh/full/bundle
+          python -m py_compile results/quantis-gdh/full/bundle/generated_strategy.py
+      - name: Validate four catalog manifests
+        run: |
+          for x in a b c d; do test -f "catalog/xauusd-90bd-$x/catalog_manifest.json"; done
+      - name: Primary Nautilus full BT WFA OOS MC Dashboard
+        run: |
+          python research/quantis_full_e2e.py             --source bt_sources/GoldDipHarvest.mq5             --bundle results/quantis-gdh/full/bundle             --catalog catalog/xauusd-90bd-a             --catalog catalog/xauusd-90bd-b             --catalog catalog/xauusd-90bd-c             --catalog catalog/xauusd-90bd-d             --out results/quantis-gdh/full
+      - name: Acceptance decision must be PASS
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          p=Path("results/quantis-gdh/full/final/evaluation.json")
+          x=json.loads(p.read_text())
+          print(json.dumps({"decision":x["evaluation"],"metrics":x["metrics"],"wfa":x["wfa"],"oos":x["oos"],"monte_carlo":x["monte_carlo"]},indent=2))
+          assert x["evaluation"]["decision"]=="PASS",x["evaluation"]
+          assert x["raw_event_count"]>0 and x["observed_trading_days"]>=90
+          assert x["order_count"]>0 and x["fill_count"]>0 and x["trade_count"]>0
+          assert x["metrics"]["mae_price"] is not None and x["metrics"]["mfe_price"] is not None
+          PY
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
-          name: quantis-gdh-phase5-evidence
-          path: results/quantis-gdh/phase5
-          if-no-files-found: error
+          name: quantis-gdh-full-e2e-${{ github.run_id }}
+          path: results/quantis-gdh/full
+          if-no-files-found: warn
+          retention-days: 90

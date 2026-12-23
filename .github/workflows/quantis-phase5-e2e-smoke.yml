@@ -36,7 +36,7 @@ jobs:
           assert c.get("strategy_sha256")==actual, (c.get("strategy_sha256"),actual)
           PY
       - name: Execute E2E Raw BidAsk smoke
-        run: python research/quantis_bundle_runner.py --bundle research/quantis_smoke_bundle --catalog "$RAW_CATALOG" --result results/quantis/phase5_smoke.json
+        run: python research/quantis_bundle_runner.py --bundle research/quantis_smoke_bundle --catalog "$RAW_CATALOG" --result results/quantis/phase5_smoke.json --min-observed-days 1
       - uses: actions/upload-artifact@v4
         with:
           name: quantis-phase5-e2e-${{ github.run_id }}

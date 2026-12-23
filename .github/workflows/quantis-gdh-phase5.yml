@@ -1,5 +1,8 @@
 name: QUANTIS GoldDipHarvest Full Raw BidAsk E2E
 on:
+  workflow_run:
+    workflows: [Promote verified Raw BidAsk v3 Master Catalog]
+    types: [completed]
   workflow_dispatch:
   push:
     branches: [main]
@@ -15,6 +18,7 @@ env:
   NAUTILUS_VERSION: '1.230.0'
 jobs:
   full-e2e:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     steps:
@@ -25,19 +29,19 @@ jobs:
       - name: Restore Raw BidAsk chunk a
         id: cache_a
         uses: actions/cache/restore@v4
-        with: {path: catalog/xauusd-90bd-a, key: xauusd-raw-bidask-20260225-90bd-a-v2}
+        with: {path: catalog/xauusd-90bd-v3-a, key: xauusd-raw-bidask-20260225-90bd-a-v3}
       - name: Restore Raw BidAsk chunk b
         id: cache_b
         uses: actions/cache/restore@v4
-        with: {path: catalog/xauusd-90bd-b, key: xauusd-raw-bidask-20260225-90bd-b-v2}
+        with: {path: catalog/xauusd-90bd-v3-b, key: xauusd-raw-bidask-20260225-90bd-b-v3}
       - name: Restore Raw BidAsk chunk c
         id: cache_c
         uses: actions/cache/restore@v4
-        with: {path: catalog/xauusd-90bd-c, key: xauusd-raw-bidask-20260225-90bd-c-v2}
+        with: {path: catalog/xauusd-90bd-v3-c, key: xauusd-raw-bidask-20260225-90bd-c-v3}
       - name: Restore Raw BidAsk chunk d
         id: cache_d
         uses: actions/cache/restore@v4
-        with: {path: catalog/xauusd-90bd-d, key: xauusd-raw-bidask-20260225-90bd-d-v2}
+        with: {path: catalog/xauusd-90bd-v3-d, key: xauusd-raw-bidask-20260225-90bd-d-v3}
       - name: Restore verified pinned Master Release if cache is missing
         env:
           GH_TOKEN: ${{ github.token }}
@@ -45,24 +49,24 @@ jobs:
           set -euo pipefail
           missing=0
           for x in a b c d; do
-            if [[ ! -f "catalog/xauusd-90bd-$x/catalog_manifest.json" ]]; then missing=1; fi
+            if [[ ! -f "catalog/xauusd-90bd-v3-$x/catalog_manifest.json" ]]; then missing=1; fi
           done
           if [[ "$missing" == "1" ]]; then
             mkdir -p /tmp/quantis-master
-            gh release download raw-bidask-master-20260225-90bd-v1 \
+            gh release download raw-bidask-master-20260225-90bd-v3 \
               --pattern 'master-catalog-20260225-90bd-*-v1.tar.gz' \
               --pattern SHA256SUMS \
               --dir /tmp/quantis-master
             (cd /tmp/quantis-master && sha256sum -c SHA256SUMS)
             for x in a b c d; do
-              if [[ ! -f "catalog/xauusd-90bd-$x/catalog_manifest.json" ]]; then
+              if [[ ! -f "catalog/xauusd-90bd-v3-$x/catalog_manifest.json" ]]; then
                 mkdir -p catalog
-                tar -xzf "/tmp/quantis-master/master-catalog-20260225-90bd-$x-v1.tar.gz" -C catalog
-                mv "catalog/xauusd-raw-bidask-20260225-90bd-$x" "catalog/xauusd-90bd-$x"
+                tar -xzf "/tmp/quantis-master/master-catalog-20260225-90bd-$x-v3.tar.gz" -C catalog
+                mv "catalog/xauusd-raw-bidask-20260225-90bd-v3-$x" "catalog/xauusd-90bd-v3-$x"
               fi
             done
           fi
-          for x in a b c d; do test -f "catalog/xauusd-90bd-$x/catalog_manifest.json"; done
+          for x in a b c d; do test -f "catalog/xauusd-90bd-v3-$x/catalog_manifest.json"; done
       - name: Compile Python implementation before expensive BT
         run: python -m compileall -q research/quantis_compiler research/quantis_bundle_runner.py research/quantis_full_e2e.py research/quantis_e2e.py
       - name: Restore exact EA source bytes and verify identity
@@ -78,23 +82,23 @@ jobs:
           python -m py_compile results/quantis-gdh/full/bundle/generated_strategy.py
       - name: Validate four catalog manifests
         run: |
-          for x in a b c d; do test -f "catalog/xauusd-90bd-$x/catalog_manifest.json"; done
+          for x in a b c d; do test -f "catalog/xauusd-90bd-v3-$x/catalog_manifest.json"; done
       - name: Verify every local catalog byte against pinned Master Catalog
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           mkdir -p results/quantis-gdh/full
-          gh release download raw-bidask-master-20260225-90bd-v1 \
+          gh release download raw-bidask-master-20260225-90bd-v3 \
             --pattern master_manifest.json --dir results/quantis-gdh/full
-          python research/verify_master_catalog.py --root catalog --out results/quantis-gdh/full/current_catalog_manifest.json
+          python research/verify_master_catalog.py --version 3 --source-run "$(python -c 'import json; print(json.load(open("results/quantis-gdh/full/master_manifest.json"))["source_run_id"])')" --root catalog --out results/quantis-gdh/full/current_catalog_manifest.json
           python - <<'PY'
           import json
           from pathlib import Path
           p=Path("results/quantis-gdh/full")
           actual=json.loads((p/"current_catalog_manifest.json").read_text())
           pinned=json.loads((p/"master_manifest.json").read_text())
-          assert actual["source_run_id"]==pinned["source_run_id"]==51377271667
+          assert actual["source_run_id"]==pinned["source_run_id"]
           for name in "abcd":
               assert actual["parts"][name]["catalog_sha256"]==pinned["parts"][name]["catalog_sha256"],name
           assert actual["total_ticks"]==pinned["total_ticks"]
@@ -105,13 +109,13 @@ jobs:
           python - <<'PY'
           import json,subprocess,sys
           from pathlib import Path
-          m=json.loads(Path("catalog/xauusd-90bd-a/catalog_manifest.json").read_text())
+          m=json.loads(Path("catalog/xauusd-90bd-v3-a/catalog_manifest.json").read_text())
           first=int(m["first_ts_ns"])
           start=first//86_400_000_000_000*86_400_000_000_000
           end=start+2*86_400_000_000_000
           subprocess.run([sys.executable,"research/quantis_bundle_runner.py",
               "--bundle","results/quantis-gdh/full/bundle",
-              "--catalog","catalog/xauusd-90bd-a",
+              "--catalog","catalog/xauusd-90bd-v3-a",
               "--result","results/quantis-gdh/full/smoke.json",
               "--start-ns",str(start),"--end-ns",str(end),
               "--min-observed-days","1"],check=True)
@@ -123,7 +127,7 @@ jobs:
           PY
       - name: Primary Nautilus full BT WFA OOS MC Dashboard
         run: |
-          python research/quantis_full_e2e.py             --source bt_sources/GoldDipHarvest.mq5             --bundle results/quantis-gdh/full/bundle             --catalog catalog/xauusd-90bd-a             --catalog catalog/xauusd-90bd-b             --catalog catalog/xauusd-90bd-c             --catalog catalog/xauusd-90bd-d             --out results/quantis-gdh/full
+          python research/quantis_full_e2e.py             --source bt_sources/GoldDipHarvest.mq5             --bundle results/quantis-gdh/full/bundle             --catalog catalog/xauusd-90bd-v3-a             --catalog catalog/xauusd-90bd-v3-b             --catalog catalog/xauusd-90bd-v3-c             --catalog catalog/xauusd-90bd-v3-d             --out results/quantis-gdh/full
       - name: Acceptance decision must be PASS
         run: |
           python - <<'PY'

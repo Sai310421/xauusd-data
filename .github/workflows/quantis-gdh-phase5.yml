@@ -1,0 +1,41 @@
+name: QUANTIS GoldDipHarvest Phase5 Raw BidAsk
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'bt_requests/quantis_gdh_phase5.request'
+permissions:
+  contents: read
+env:
+  NAUTILUS_VERSION: '1.230.0'
+jobs:
+  gdh-phase5:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: python -m pip install "nautilus_trader==${NAUTILUS_VERSION}" numpy pandas pyarrow
+      - name: Restore four 90d Raw BidAsk chunks
+        uses: actions/cache/restore@v4
+        with:
+          path: catalog
+          key: quantis-gdh-never-exact
+          restore-keys: |
+            xauusd-raw-bidask-20260225-90d-
+      - name: Inventory
+        run: find catalog -name catalog_manifest.json -print
+      - name: Run semantic reference
+        run: |
+          set -euo pipefail
+          mapfile -t C < <(find catalog -name catalog_manifest.json -printf '%h\n' | sort -u)
+          test "${#C[@]}" -gt 0
+          A=(); for x in "${C[@]}"; do A+=(--catalog "$x"); done
+          python research/gold_dip_harvest_semantic_reference_raw_bt.py "${A[@]}" --experiment-id phase5
+      - uses: actions/upload-artifact@v4
+        with:
+          name: quantis-gdh-phase5-evidence
+          path: results/quantis-gdh/phase5
+          if-no-files-found: error

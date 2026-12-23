@@ -38,6 +38,7 @@ def test_source():
     import base64
     p=Path("bt_sources/GoldDipHarvest.mq5.b64")
     source=base64.b64decode(p.read_text())
+    assert len(source)==13022
     assert hashlib.sha256(source).hexdigest()=="54a0c8fa8c32f97c5b01886bb7b1da4264575d8c375b35f84d7d37eb85122081"
 
 def test_hash_identity():

@@ -110,6 +110,13 @@ def fetch_hour(symbol: str, scale: float, t: dt.datetime):
     return [], last
 
 
+def write_checkpoint(path: Path, record: dict) -> None:
+    """Atomically commit a finished day marker; never interpret a torn JSON file as completed."""
+    temporary = path.with_suffix(".tmp")
+    temporary.write_text(json.dumps(record,sort_keys=True),encoding="utf-8")
+    temporary.replace(path)
+
+
 def sha256_tree(root: Path) -> str:
     h = hashlib.sha256()
     for p in sorted(root.rglob('*')):
@@ -200,7 +207,7 @@ def main() -> None:
                     continue
                 if checkpoint.get("status") == "WRITING":
                     raise RuntimeError("AMBIGUOUS_PARTIAL_PARQUET_WRITE:" + str(checkpoint_path))
-            checkpoint_path.write_text(json.dumps({"status":"FETCHING","day":str(day.date())}))
+            write_checkpoint(checkpoint_path,{"status":"FETCHING","day":str(day.date())})
             hours = [day.replace(hour=h) for h in range(24)]
             rows = []
             with ThreadPoolExecutor(max_workers=max(1, args.workers)) as ex:
@@ -219,7 +226,7 @@ def main() -> None:
             if len(day_hours)!=24:raise RuntimeError("HOURLY_COUNT_INCOMPLETE:"+str(day.date()))
             if not rows:
                 empty_days += 1
-                checkpoint_path.write_text(json.dumps({"status":"COMPLETE","ticks":0,"hours":day_hours}))
+                write_checkpoint(checkpoint_path,{"status":"COMPLETE","ticks":0,"hours":day_hours})
                 print("DAY_COMPLETE",symbol,day.date(),"ticks=0",flush=True)
                 continue
             rows.sort(key=lambda x: x[0])
@@ -229,13 +236,13 @@ def main() -> None:
             day_count=len(ticks) if ticks is not None else 0
             if day_count!=len(rows):raise RuntimeError("QUOTE_TICK_LOSS_DURING_WRANGLING:"+str(day.date())+":"+str(len(rows))+":"+str(day_count))
             if day_count:
-                checkpoint_path.write_text(json.dumps({"status":"WRITING","day":str(day.date())}))
+                write_checkpoint(checkpoint_path,{"status":"WRITING","day":str(day.date())})
                 catalog.write_data(ticks)
                 total_ticks += day_count
                 written_days += 1
             else:
                 empty_days += 1
-            checkpoint_path.write_text(json.dumps({"status":"COMPLETE","ticks":day_count,"hours":day_hours}))
+            write_checkpoint(checkpoint_path,{"status":"COMPLETE","ticks":day_count,"hours":day_hours})
             print("DAY_COMPLETE",symbol,day.date(),"ticks=",day_count,"total=",total_ticks,flush=True)
 
         stats[symbol] = {

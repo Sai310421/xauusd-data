@@ -14,13 +14,13 @@ def run(bundle,catalogs,out,params=None,start=None,end=None,min_days=1):
     if start is not None:cmd+=["--start-ns",str(int(start))]
     if end is not None:cmd+=["--end-ns",str(int(end))]
     print(f"BT_START {out} params={params} start={start} end={end}",flush=True)
-    subprocess.run(cmd,check=True,stdout=subprocess.DEVNULL)
+    subprocess.run(cmd,check=True,stdout=None)
     print(f"BT_COMPLETE {out}",flush=True)
     return json.loads(Path(out).read_text())
 
 def score(x):
     t=x.get("trades",[])
-    return sum(float(z["pnl"]) for z in t) if t else -1e100
+    return sum(float(z["pnl"]) for z in t) if t and x.get("status")=="NAUTILUS_RAW_BIDASK_EXECUTED" else -1e100
 
 def main():
     ap=argparse.ArgumentParser();ap.add_argument("--source",required=True);ap.add_argument("--bundle",required=True);ap.add_argument("--catalog",action="append",required=True);ap.add_argument("--out",required=True);a=ap.parse_args()
@@ -41,6 +41,7 @@ def main():
         for j,p in enumerate(candidates):
             x=run(bundle,a.catalog,out/f"wfa_train_{i}_{j}.json",p,tr0,tr1,1);scored.append((score(x),p,x.get("trade_count",0)))
         scored.sort(key=lambda z:z[0],reverse=True);best=scored[0]
+        if best[0]==-1e100:raise RuntimeError("NO_VALID_WFA_CANDIDATE")
         v=run(bundle,a.catalog,out/f"wfa_validation_{i}.json",best[1],va0,va1,1)
         folds.append({"fold":i+1,"train":[tr0,tr1],"validation":[va0,va1],"selected_params":best[1],"train_net":best[0],"train_trades":best[2],"validation_net":score(v),"validation_trades":v.get("trade_count",0)})
     oos_default=run(bundle,a.catalog,out/"oos_selected.json",folds[-1]["selected_params"],oos_cut,last+1,1)

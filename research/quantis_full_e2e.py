@@ -32,6 +32,9 @@ def main():
     baseline=run(bundle,a.catalog,out/"baseline.json",min_days=90)
     first=int(baseline["covered_interval"]["first_ts_ns"]);last=int(baseline["covered_interval"]["last_ts_ns"]);span=last-first
     oos_cut=first+int(span*.80)
+    lock={"locked_before_selection":True,"cutoff":str(__import__("pandas").to_datetime(oos_cut,unit="ns",utc=True)),"policy":"LAST_20_PERCENT_TIME_HELD_OUT_FROM_WFA"}
+    lock["evidence_sha256"]=hashlib.sha256(json.dumps(lock,sort_keys=True).encode()).hexdigest()
+    (out/"oos_lock_before_selection.json").write_text(json.dumps(lock,indent=2))
     candidates=[{"Inp_RsiBuyLevel":22.0},{"Inp_RsiBuyLevel":24.0},{"Inp_RsiBuyLevel":26.0}]
     windows=[(first,first+int(span*.40),first+int(span*.40),first+int(span*.60)),
              (first,first+int(span*.60),first+int(span*.60),oos_cut)]
@@ -48,8 +51,6 @@ def main():
     provenance={"method":"EXPANDING_WINDOW_NAUTILUS_PARAMETER_SELECTION","candidate_count":len(candidates),"selected_params":folds[-1]["selected_params"],
       "train_windows":[x["train"] for x in folds],"validation_windows":[x["validation"] for x in folds],"fold_results":folds}
     provenance["evidence_sha256"]=hashlib.sha256(json.dumps(provenance,sort_keys=True).encode()).hexdigest()
-    lock={"locked_before_selection":True,"cutoff":str(__import__("pandas").to_datetime(oos_cut,unit="ns",utc=True)),"policy":"LAST_20_PERCENT_TIME_HELD_OUT_FROM_WFA"}
-    lock["evidence_sha256"]=hashlib.sha256(json.dumps(lock,sort_keys=True).encode()).hexdigest()
     pinned=json.loads((out/"current_catalog_manifest.json").read_text())
     runrec=baseline
     runrec["catalog_identity"]=[pinned["parts"][name]["catalog_sha256"] for name in "abcd"]

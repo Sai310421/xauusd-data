@@ -79,6 +79,27 @@ jobs:
       - name: Validate four catalog manifests
         run: |
           for x in a b c d; do test -f "catalog/xauusd-90bd-$x/catalog_manifest.json"; done
+      - name: Run bounded two-day Nautilus execution smoke before full BT
+        run: |
+          python - <<'PY'
+          import json,subprocess,sys
+          from pathlib import Path
+          m=json.loads(Path("catalog/xauusd-90bd-a/catalog_manifest.json").read_text())
+          first=int(m["first_ts_ns"])
+          start=first//86_400_000_000_000*86_400_000_000_000
+          end=start+2*86_400_000_000_000
+          subprocess.run([sys.executable,"research/quantis_bundle_runner.py",
+              "--bundle","results/quantis-gdh/full/bundle",
+              "--catalog","catalog/xauusd-90bd-a",
+              "--result","results/quantis-gdh/full/smoke.json",
+              "--start-ns",str(start),"--end-ns",str(end),
+              "--min-observed-days","1"],check=True)
+          r=json.loads(Path("results/quantis-gdh/full/smoke.json").read_text())
+          assert r["raw_event_count"]>1000 and r["runtime_audit"]["ticks"]>1000
+          assert r["raw_event_count"]==r["runtime_audit"]["ticks"]
+          assert r["equity"] and "max_tick_dd" in r["runtime_audit"]
+          print("SMOKE_PASS",r["raw_event_count"],r["runtime_audit"]["ticks"],flush=True)
+          PY
       - name: Primary Nautilus full BT WFA OOS MC Dashboard
         run: |
           python research/quantis_full_e2e.py             --source bt_sources/GoldDipHarvest.mq5             --bundle results/quantis-gdh/full/bundle             --catalog catalog/xauusd-90bd-a             --catalog catalog/xauusd-90bd-b             --catalog catalog/xauusd-90bd-c             --catalog catalog/xauusd-90bd-d             --out results/quantis-gdh/full

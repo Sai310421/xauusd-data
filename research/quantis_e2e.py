@@ -8,13 +8,35 @@ def ratio(n,d,name):
     if abs(d)<1e-12:return {"value":"INF" if n>0 else None,"reason":name+"_denominator_zero"}
     return {"value":float(n/d),"reason":None}
 
-def metrics(trades,equity,initial=1000.0,total_cost=0.0):
-    t=pd.DataFrame(trades); e=pd.DataFrame(equity)
+def fill_entry_frequency(entries):
+    if entries is None:
+        return {"entry_count":None,"daily_entries":None,"weekly_entries":None,
+                "monthly_entries":None,"trades_per_week":None,"avg_lots":None,
+                "entry_frequency_basis":"MISSING_ENTRY_FILL_AUDIT"}
+    if not entries:
+        return {"entry_count":0,"daily_entries":0.0,"weekly_entries":0.0,
+                "monthly_entries":0.0,"trades_per_week":0.0,"avg_lots":None,
+                "entry_frequency_basis":"NAUTILUS_ENTRY_FILLS"}
+    a=pd.DataFrame(entries)
+    if not {"time","qty_lots"}.issubset(a.columns):
+        raise ValueError("ENTRY_AUDIT_SCHEMA_MISSING")
+    t=pd.to_datetime(a.time.astype("int64"),unit="ns",utc=True)
+    counts=pd.Series(1,index=t)
+    return {"entry_count":int(len(a)),
+            "daily_entries":float(counts.resample("1D").sum().mean()),
+            "weekly_entries":float(counts.resample("W").sum().mean()),
+            "monthly_entries":float(counts.resample("ME").sum().mean()),
+            "trades_per_week":float(counts.resample("W").sum().mean()),
+            "avg_lots":float(a.qty_lots.astype(float).mean()),
+            "entry_frequency_basis":"NAUTILUS_ENTRY_FILLS"}
+
+def metrics(trades,equity,initial=1000.0,total_cost=0.0,entries=None):
+    t=pd.DataFrame(trades); e=pd.DataFrame(equity); freq=fill_entry_frequency(entries)
     if t.empty:
         if e.empty:raise ValueError("zero_trades_and_zero_equity")
         eq=e.equity.astype(float).to_numpy();peak=np.maximum.accumulate(eq)
         mdd=float(np.max((peak-eq)/np.where(peak==0,1,peak)))
-        return {"net_pnl":0.0,"max_dd":mdd,
+        result={"net_pnl":0.0,"max_dd":mdd,
                 "pf":{"value":None,"reason":"pf_no_trades"},
                 "rf":{"value":None,"reason":"rf_no_trades"},
                 "win_rate":None,"sharpe":None,"sortino":None,"kelly_f":None,
@@ -26,6 +48,8 @@ def metrics(trades,equity,initial=1000.0,total_cost=0.0):
                 "cost_pct":None,"cost_pct_basis":"TOTAL_COST_OVER_GROSS_PROFIT",
                 "mae_price":None,"mfe_price":None,"excursion_unit":None,
                 "expectancy":None,"cvar":None,"holding_time_sec":None}
+        result.update(freq)
+        return result
     p=t.pnl.astype(float);wins=p[p>0].sum();losses=-p[p<0].sum();ts=pd.to_datetime(t.exit_time,utc=True)
     daily=pd.Series(p.values,index=ts).resample("1D").sum();weekly=pd.Series(p.values,index=ts).resample("W").sum();monthly=pd.Series(p.values,index=ts).resample("ME").sum()
     eq=e.equity.astype(float).to_numpy();peak=np.maximum.accumulate(eq);dd=(peak-eq)/np.where(peak==0,1,peak);mdd=float(dd.max())
@@ -37,16 +61,16 @@ def metrics(trades,equity,initial=1000.0,total_cost=0.0):
     lossrun=best=0
     for x in p: lossrun=lossrun+1 if x<0 else 0;best=max(best,lossrun)
     q=np.quantile(p,.05)
-    return {"net_pnl":float(p.sum()),"max_dd":mdd,"pf":ratio(wins,losses,"pf"),"rf":ratio(float(p.sum()),mdd*initial,"rf"),
+    result={"net_pnl":float(p.sum()),"max_dd":mdd,"pf":ratio(wins,losses,"pf"),"rf":ratio(float(p.sum()),mdd*initial,"rf"),
       "win_rate":wr,"sharpe":float(dr.mean()/sd*math.sqrt(252)) if len(dr)>1 and sd>0 else None,
       "sortino":float(dr.mean()/ds*math.sqrt(252)) if len(down)>1 and ds>0 else None,"kelly_f":wr-(1-wr)/(aw/al) if aw>0 and al>0 else None,
       "avg_r":float(t.r.dropna().mean()) if "r" in t and t.r.notna().any() else None,"total_trades":int(len(t)),
-      "daily_entries":float(pd.Series(1,index=ts).resample("1D").sum().mean()),"weekly_entries":float(pd.Series(1,index=ts).resample("W").sum().mean()),
-      "monthly_entries":float(pd.Series(1,index=ts).resample("ME").sum().mean()),"trades_per_week":float(pd.Series(1,index=ts).resample("W").sum().mean()),
-      "avg_lots":float(t.qty.mean()) if "qty" in t else None,"daily_pnl":float(daily.mean()),"weekly_pnl":float(weekly.mean()),"monthly_pnl":float(monthly.mean()),"daily_return":float(dr.mean()) if len(dr) else None,"weekly_return":float(wr_ret.mean()) if len(wr_ret) else None,"monthly_return":float(mr_ret.mean()) if len(mr_ret) else None,
+      "daily_pnl":float(daily.mean()),"weekly_pnl":float(weekly.mean()),"monthly_pnl":float(monthly.mean()),"daily_return":float(dr.mean()) if len(dr) else None,"weekly_return":float(wr_ret.mean()) if len(wr_ret) else None,"monthly_return":float(mr_ret.mean()) if len(mr_ret) else None,
       "green_months":int((monthly>0).sum()),"max_consecutive_losses":best,"cost_pct":100*total_cost/wins if wins>0 else None,"cost_pct_basis":"TOTAL_COST_OVER_GROSS_PROFIT",
       "mae_price":float(t.mae_price.dropna().mean()) if "mae_price" in t and t.mae_price.notna().any() else None,"mfe_price":float(t.mfe_price.dropna().mean()) if "mfe_price" in t and t.mfe_price.notna().any() else None,"excursion_unit":"PRICE" if "mae_price" in t and "mfe_price" in t else None,"expectancy":float(p.mean()),
       "cvar":float(p[p<=q].mean()),"holding_time_sec":float((pd.to_datetime(t.exit_time,utc=True)-pd.to_datetime(t.entry_time,utc=True)).dt.total_seconds().mean()) if "entry_time" in t else None}
+    result.update(freq)
+    return result
 
 def _evidence_sha(obj):
     x={k:v for k,v in obj.items() if k!="evidence_sha256"}
@@ -152,7 +176,7 @@ def dashboard(run,path):
 def finalize(run,out_dir):
     out=Path(out_dir);out.mkdir(parents=True,exist_ok=True)
     run.setdefault("run_id","quantis-"+uuid.uuid4().hex)
-    run["metrics"]=metrics(run["trades"],run["equity"],run.get("initial_balance",1000),run.get("total_cost",0))
+    run["metrics"]=metrics(run["trades"],run["equity"],run.get("initial_balance",1000),run.get("total_cost",0),run.get("entry_events"))
     audit=run.get("runtime_audit",{})
     terminal=audit.get("last_tick_equity")
     run["metrics"]["realized_net_pnl"]=run["metrics"]["net_pnl"]
@@ -167,6 +191,7 @@ def finalize(run,out_dir):
     reasons=[]
     if "max_tick_dd" not in run.get("runtime_audit",{}):reasons.append("tick_dd_evidence_missing")
     if "last_tick_equity" not in run.get("runtime_audit",{}):reasons.append("terminal_mark_to_market_evidence_missing")
+    if run["metrics"].get("entry_count") is None:reasons.append("entry_fill_frequency_evidence_missing")
     for x in ("wfa","oos","monte_carlo"):
         if run[x]["status"]!="COMPLETE":reasons.append(x+"_incomplete")
     for k in ("mae_price","mfe_price"):

@@ -4,6 +4,9 @@ on:
     workflows: [QUANTIS Pinned Raw Tick Mirror v4 Nautilus Catalog]
     types: [completed]
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [bt_requests/quantis_mirror_v4_e2e.request]
 permissions:
   contents: read
   actions: read
@@ -22,25 +25,14 @@ jobs:
       - uses: actions/setup-python@v5
         with: {python-version: '3.12'}
       - run: python -m pip install "nautilus_trader==1.230.0" numpy pandas pyarrow matplotlib pytest
-      - name: Retrieve all 4 successful mirror-v4 catalogs from same builder run
-        if: github.event_name == 'workflow_run'
+      - name: Retrieve all 4 successful mirror-v4 catalogs from validated builder run
         uses: actions/download-artifact@v4
         with:
           pattern: xauusd-mirror-v4-*
           path: catalog
           merge-multiple: false
-          run-id: ${{ github.event.workflow_run.id }}
+          run-id: ${{ github.event.workflow_run.id || 51480600848 }}
           github-token: ${{ github.token }}
-      - name: Restore exact cached mirror source when manually dispatched
-        if: github.event_name != 'workflow_run'
-        uses: actions/cache/restore@v4
-        with:
-          path: |
-            catalog/xauusd-mirror-v4-a
-            catalog/xauusd-mirror-v4-b
-            catalog/xauusd-mirror-v4-c
-            catalog/xauusd-mirror-v4-d
-          key: quantis-mirror-v4-research-manual
       - name: Compile all modules, source identity and generated strategy
         env:
           PYTHONPATH: research/quantis_compiler

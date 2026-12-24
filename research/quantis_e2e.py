@@ -66,6 +66,16 @@ def wfa(trades,folds=4,selection_provenance=None):
         tr0,tr1=map(int,train);va0,va1=map(int,val)
         if not(tr0<tr1<=va0<va1) or list(fold["train"])!=list(train) or list(fold["validation"])!=list(val):
             return {"status":"BLOCKED","reason":"overlapping_or_inconsistent_wfa_windows","folds":[]}
+        if fold.get("validation_mode")!="CONTINUOUS_HISTORICAL_REPLAY":
+            return {"status":"BLOCKED","reason":"wfa_validation_lost_open_inventory","folds":[]}
+        try:
+            before=float(fold["validation_initial_equity"])
+            after=float(fold["validation_terminal_equity"])
+            net=float(fold["validation_net"])
+        except (KeyError,TypeError,ValueError):
+            return {"status":"BLOCKED","reason":"wfa_validation_equity_evidence_missing","folds":[]}
+        if not math.isfinite(before) or not math.isfinite(after) or abs(after-before-net)>1e-8:
+            return {"status":"BLOCKED","reason":"wfa_validation_mtm_reconciliation_fail","folds":[]}
         if fold.get("validation_trades",0)<=0 or fold.get("train_trades",0)<=0:
             return {"status":"INSUFFICIENT","reason":f"fold_{i+1}_zero_trades","folds":[]}
     if p["selected_params"]!=p["fold_results"][-1]["selected_params"]:

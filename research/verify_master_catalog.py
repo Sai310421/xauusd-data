@@ -24,8 +24,8 @@ def verify(root, version=1, source_run=SOURCE_RUN):
               "legacy_fidelity_warning": "Legacy builder discarded same-timestamp quotes; fidelity not certified." if version==1 else None}
     intervals = []
     for name in PARTS:
-        p = root / (PREFIX + (f"v3-{name}" if version==3 else name))
-        if not p.is_dir(): p = root / (f"xauusd-90bd-v3-{name}" if version==3 else f"xauusd-90bd-{name}")
+        p = (root / f"xauusd-mirror-v4-{name}") if version==4 else root / (PREFIX + (f"v3-{name}" if version==3 else name))
+        if not p.is_dir() and version!=4: p = root / (f"xauusd-90bd-v3-{name}" if version==3 else f"xauusd-90bd-{name}")
         manifest = p / "catalog_manifest.json"
         if not manifest.is_file():
             raise ValueError(f"MISSING_MANIFEST:{name}")
@@ -35,11 +35,20 @@ def verify(root, version=1, source_run=SOURCE_RUN):
         if m.get("instrument_id") != "XAUUSD.SIM" or m.get("chunk") != name:
             raise ValueError(f"SYMBOL_MISMATCH:{name}")
         digest = tree_digest(p)
-        if version==3:
+        if version in (3,4):
             if m.get("catalog_sha256")!=digest:raise ValueError(f"V3_HASH_MISMATCH:{name}")
             hours=m.get("stats",{}).get("XAUUSD",{}).get("hourly_coverage",[])
-            if len(hours)!=768:raise ValueError(f"V3_HOURLY_INVENTORY_INCOMPLETE:{name}:{len(hours)}")
-            if any(x.get("status") not in (200,"SCHEDULED_CLOSED") for x in hours):raise ValueError(f"V3_UNRESOLVED_FETCH:{name}")
+            if len(hours)!=768:raise ValueError(f"HOURLY_INVENTORY_INCOMPLETE:{name}:{len(hours)}")
+            if version==3 and any(x.get("status") not in (200,"SCHEDULED_CLOSED") for x in hours):
+                raise ValueError(f"V3_UNRESOLVED_FETCH:{name}")
+            if version==4:
+                if m.get("source_repo")!="Touhid-HZ/xauusd-tick-data-2026" or m.get("source_commit")!="8d99af2b29bb6ad45a7f71501ef873fd38830b04":
+                    raise ValueError(f"MIRROR_SOURCE_IDENTITY_MISMATCH:{name}")
+                if m.get("deduplicate_used") is not False or m.get("fill_missing_used") is not False:
+                    raise ValueError(f"MIRROR_DATA_MUTATION:{name}")
+                if not m.get("archive_sha256"):raise ValueError(f"MIRROR_SOURCE_HASH_MISSING:{name}")
+                if any(x.get("status") not in ("MIRROR_QUOTE","SCHEDULED_CLOSED","UNVERIFIED_OPEN_HOUR_EMPTY") for x in hours):
+                    raise ValueError(f"MIRROR_HOURLY_STATUS_INVALID:{name}")
         ticks = int(m["ticks"])
         if ticks <= 0:
             raise ValueError(f"ZERO_TICKS:{name}")
@@ -48,6 +57,9 @@ def verify(root, version=1, source_run=SOURCE_RUN):
             raise ValueError(f"INVALID_TIME_COVERAGE:{name}")
         intervals.append((first,last,name))
         result["parts"][name] = {"first_ts_ns": first, "last_ts_ns": last, "ticks": ticks, "utc_trading_days_present":m["utc_trading_days_present"], "catalog_sha256": digest}
+        if version==4:
+            result.setdefault("open_hour_gaps",{})[name]=m.get("unverified_open_hours",[])
+            result.setdefault("source_commits",{})[name]=m["source_commit"]
     intervals.sort()
     for prev, curr in zip(intervals, intervals[1:]):
         if prev[1] >= curr[0]:
@@ -63,7 +75,7 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--root", type=Path, required=True)
     ap.add_argument("--out", type=Path, required=True)
-    ap.add_argument("--version", type=int, choices=(1,3), default=1)
+    ap.add_argument("--version", type=int, choices=(1,3,4), default=1)
     ap.add_argument("--source-run", type=int, default=SOURCE_RUN)
     args = ap.parse_args()
     evidence = verify(args.root, args.version, args.source_run)

@@ -22,6 +22,13 @@ jobs:
       RAW_MIRROR_PIN: 8d99af2b29bb6ad45a7f71501ef873fd38830b04
     steps:
       - uses: actions/checkout@v4
+      - name: Restore provenance-validated WFA/OOS checkpoints
+        uses: actions/cache/restore@v4
+        with:
+          path: results/quantis-gdh/mirror4
+          key: quantis-gdh-mirror4-${{ github.sha }}-complete
+          restore-keys: |
+            quantis-gdh-mirror4-progress-
       - uses: actions/setup-python@v5
         with: {python-version: '3.12'}
       - run: python -m pip install "nautilus_trader==1.230.0" numpy pandas pyarrow matplotlib pytest
@@ -135,6 +142,12 @@ jobs:
           assert audit["blocking_reasons"]
           print("RALPH_EXTERNAL_FIDELITY_BLOCKERS_REPORTED",len(audit["blocking_reasons"]),flush=True)
           PY
+      - name: Save valid or partial WFA/OOS checkpoint for next invocation
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: results/quantis-gdh/mirror4
+          key: quantis-gdh-mirror4-progress-${{ github.run_id }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -76,6 +76,23 @@ class GeneratedStrategy(Strategy):
         self.subscribe_quote_ticks(self.config.instrument_id)
     def _positions(self):
         return list(self.cache.positions_open(strategy_id=self.id))
+    def _audit_fill_equity(self,ts):
+        if self.last_bid is None:return
+        if self._basket and self._basket.get("entries"):
+            entries=self._basket["entries"]
+            units=sum(x["qty"] for x in entries)*float(self.config.units_per_lot)
+            cost=sum(x["price"]*x["qty"] for x in entries)*float(self.config.units_per_lot)
+            profit=self.last_bid*units-cost
+        else:
+            profit=0.0
+        equity=self.balance+profit
+        self.equity_peak=max(self.equity_peak,equity)
+        if self.equity_peak>0:
+            self.max_tick_dd=max(self.max_tick_dd,(self.equity_peak-equity)/self.equity_peak)
+        self.audit["max_tick_dd"]=self.max_tick_dd
+        self.audit["last_tick_equity"]=equity
+        self.equity_audit.append({"time":ts,"equity":equity,"event":"FILL"})
+
     def on_order_filled(self,event):
         self.audit["fills"]+=1
         px=_f(event.last_px);units=_f(event.last_qty);ts=int(event.ts_event)
@@ -99,11 +116,13 @@ class GeneratedStrategy(Strategy):
                   "gross_pnl":gross,"commission":commission,"slippage":slippage,"slippage_policy":"SIMULATED_FILL_MINUS_TRIGGER_TOUCH","swap":0.0,"pnl":gross-commission,
                   "mae_price":self._basket["mae"],"mfe_price":self._basket["mfe"],"excursion_unit":"PRICE"})
                 self._basket=None;self._closing=False;self._expected_exit=None
+                self._audit_fill_equity(ts)
             return
         if self._basket is None:self._basket={"entry_ts":ts,"entries":[],"mae":0.0,"mfe":0.0}
         expected=self._expected_entries.pop(0) if self._expected_entries else px
         self._basket["entries"].append({"price":px,"qty":qty,"ts":ts,"expected":expected})
         self.entry_audit.append({"time":ts,"price":px,"qty_lots":qty,"qty_units":units})
+        self._audit_fill_equity(ts)
     def on_order_rejected(self,event):
         self.audit["orders_rejected"]+=1
         self._expected_entries.clear()

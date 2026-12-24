@@ -18,16 +18,18 @@ def run(bundle,catalogs,out,params=None,start=None,end=None,min_days=1):
     print(f"BT_COMPLETE {out}",flush=True)
     return json.loads(Path(out).read_text())
 
-def score(x):
+def score(x, research=False):
     t=x.get("trades",[])
-    if x.get("status")!="NAUTILUS_RAW_BIDASK_EXECUTED":return -1e100
+    valid={"NAUTILUS_RAW_BIDASK_EXECUTED"}
+    if research:valid.add("BLOCKED_SWAP_SCHEDULE_REQUIRED")
+    if x.get("status") not in valid:return -1e100
     equity=x.get("runtime_audit",{}).get("last_tick_equity")
     if equity is None:return -1e100
     if not isinstance(equity,(int,float)):return -1e100
     return float(equity)-1000.0
 
 def main():
-    ap=argparse.ArgumentParser();ap.add_argument("--source",required=True);ap.add_argument("--bundle",required=True);ap.add_argument("--catalog",action="append",required=True);ap.add_argument("--out",required=True);a=ap.parse_args()
+    ap=argparse.ArgumentParser();ap.add_argument("--source",required=True);ap.add_argument("--bundle",required=True);ap.add_argument("--catalog",action="append",required=True);ap.add_argument("--out",required=True);ap.add_argument("--research-mirror",action="store_true");a=ap.parse_args()
     source=Path(a.source);bundle=Path(a.bundle);out=Path(a.out);out.mkdir(parents=True,exist_ok=True)
     if sha(source)!=CANONICAL:raise SystemExit("CANONICAL_SOURCE_SHA_MISMATCH:"+sha(source))
     evidence=json.loads((bundle/"compile_evidence.json").read_text())
@@ -46,25 +48,37 @@ def main():
     for i,(tr0,tr1,va0,va1) in enumerate(windows):
         scored=[]
         for j,p in enumerate(candidates):
-            x=run(bundle,a.catalog,out/f"wfa_train_{i}_{j}.json",p,tr0,tr1,1);scored.append((score(x),p,x.get("trade_count",0)))
+            x=run(bundle,a.catalog,out/f"wfa_train_{i}_{j}.json",p,tr0,tr1,1);scored.append((score(x,a.research_mirror),p,x.get("trade_count",0)))
         scored.sort(key=lambda z:z[0],reverse=True);best=scored[0]
         if best[0]==-1e100:raise RuntimeError("NO_VALID_WFA_CANDIDATE")
         v=run(bundle,a.catalog,out/f"wfa_validation_{i}.json",best[1],va0,va1,1)
-        folds.append({"fold":i+1,"train":[tr0,tr1],"validation":[va0,va1],"selected_params":best[1],"train_net":best[0],"train_trades":best[2],"validation_net":score(v),"validation_trades":v.get("trade_count",0)})
+        folds.append({"fold":i+1,"train":[tr0,tr1],"validation":[va0,va1],"selected_params":best[1],"train_net":best[0],"train_trades":best[2],"validation_net":score(v,a.research_mirror),"validation_trades":v.get("trade_count",0)})
     oos_default=run(bundle,a.catalog,out/"oos_selected.json",folds[-1]["selected_params"],oos_cut,last+1,1)
     provenance={"method":"EXPANDING_WINDOW_NAUTILUS_PARAMETER_SELECTION","candidate_count":len(candidates),"selected_params":folds[-1]["selected_params"],
       "train_windows":[x["train"] for x in folds],"validation_windows":[x["validation"] for x in folds],"fold_results":folds}
     provenance["evidence_sha256"]=hashlib.sha256(json.dumps(provenance,sort_keys=True).encode()).hexdigest()
     pinned=json.loads((out/"current_catalog_manifest.json").read_text())
+    if a.research_mirror:
+        if pinned.get("schema_version")!=4:raise RuntimeError("RESEARCH_MIRROR_EXPECTED_V4")
+        gaps=pinned.get("open_hour_gaps",{})
+        raw_data_blockers=["THIRD_PARTY_MIRROR_NOT_SOURCE_AUTHENTICATED"]
+        if any(gaps.values()):raw_data_blockers.append("MIRROR_UNVERIFIED_OPEN_HOURS")
+    else:
+        if pinned.get("schema_version")!=3:raise RuntimeError("PRODUCTION_EXPECTED_V3")
+        raw_data_blockers=[]
     runrec=baseline
+    runrec["raw_data_fidelity_blockers"]=raw_data_blockers
+    runrec["research_mode"]=bool(a.research_mirror)
+    runrec["catalog_quality_evidence"]=pinned
     runrec["catalog_identity"]=[pinned["parts"][name]["catalog_sha256"] for name in "abcd"]
     if len(set(runrec["catalog_identity"]))!=4 or not all(runrec["catalog_identity"]):
         raise RuntimeError("MASTER_CATALOG_INTEGRITY_EVIDENCE_MISSING")
     runrec.update({"initial_balance":1000.0,"source_sha256":sha(source),"strategy_ir_sha256":evidence["strategy_ir_sha256"],
       "generated_strategy_sha256":gsha,"conversion_fidelity":evidence["conversion_fidelity"],"conversion_blockers":evidence["conversion_blockers"],"observed_trading_days":baseline["observed_utc_trading_days"],
       "selection_provenance":provenance,"oos_lock_manifest":lock,"wfa_primary_engine":"NautilusTrader BacktestEngine",
-      "oos_primary_engine":"NautilusTrader BacktestEngine","oos_selected_result":{"net":score(oos_default),"trades":oos_default.get("trade_count",0),"params":oos_default.get("params"),"status":oos_default.get("status"),"covered_interval":oos_default.get("covered_interval"),"raw_event_count":oos_default.get("raw_event_count"),"strategy_sha256":oos_default.get("strategy_sha256"),"engine_version":oos_default.get("engine_version")}})
+      "oos_primary_engine":"NautilusTrader BacktestEngine","oos_selected_result":{"net":score(oos_default,a.research_mirror),"trades":oos_default.get("trade_count",0),"params":oos_default.get("params"),"status":oos_default.get("status"),"covered_interval":oos_default.get("covered_interval"),"raw_event_count":oos_default.get("raw_event_count"),"strategy_sha256":oos_default.get("strategy_sha256"),"engine_version":oos_default.get("engine_version")}})
     result=finalize(runrec,out/"final")
-    (out/"wfa_evidence.json").write_text(json.dumps({"provenance":provenance,"oos_lock":lock,"oos_default":runrec["oos_selected_result"]},indent=2))
+    if a.research_mirror and result["evaluation"]["decision"]=="PASS":raise RuntimeError("RESEARCH_DATA_MUST_NOT_PASS")
+    (out/"wfa_evidence.json").write_text(json.dumps({"provenance":provenance,"oos_lock":lock,"oos_selected":runrec["oos_selected_result"]},indent=2))
     print(json.dumps({"decision":result["evaluation"],"metrics":result["metrics"],"wfa":result["wfa"]["status"],"oos":result["oos"]["status"],"mc":result["monte_carlo"]["status"],"dashboard":result["dashboard"]},indent=2,default=str))
 if __name__=="__main__":main()

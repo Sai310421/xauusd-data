@@ -1,0 +1,39 @@
+name: QUANTIS independent historical tick mirror verification
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - bt_requests/quantis_mirror_audit.request
+permissions: {contents: read}
+jobs:
+  mirror-audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - name: Syntax gate
+        run: python -m py_compile research/verify_external_tick_mirror.py
+      - name: Independently verify two weeks of raw quotes and metadata
+        run: python research/verify_external_tick_mirror.py --week 13 14 --out results/mirror-audit
+      - name: Cross-check previously verified Dukascopy raw day counts
+        run: |
+          python - <<'PY'
+          import json
+          x=json.load(open('results/mirror-audit/mirror_audit.json'))['weeks']
+          a=x[0]['hourly']
+          for day,count in [('2026-03-30',383496),('2026-03-31',419916),('2026-04-01',363876)]:
+              got=sum(n for hour,n in a.items() if hour.startswith(day))
+              assert got==count,(day,got,count)
+          assert not any(hour.startswith('2026-04-02 22') for hour in x[1]['hourly'])
+          print('CROSS_SOURCE_DAY_COUNTS_PASS',flush=True)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: quantis-mirror-weekly-audit
+          path: results/mirror-audit/mirror_audit.json
+          retention-days: 90
+          if-no-files-found: warn

@@ -40,8 +40,13 @@ def inspect(root:Path):
           bool(run.get("conversion_fidelity")) and not run.get("conversion_blockers") and
           run.get("execution_assumptions",{}).get("execution_equivalence_to_mt5") is True,
           "MQL_source_SHA_and_MT5_trade_oracle","mt5_trade_by_trade_parity_missing")
-    phase("P5_REGRESSION", (root/"fast_regression_pass.json").is_file(),
-          "source_contract_regression_evidence","same_commit_regression_not_proven")
+    fast=read("fast_regression_pass.json")
+    test_path=Path("research/test_quantis_evidence_contracts.py")
+    phase("P5_REGRESSION",bool(fast) and test_path.is_file() and
+          fast.get("test_source_sha256")==sha(test_path) and
+          fast.get("suite_result")=="PASS" and
+          fast.get("source_sha256")==SOURCE_SHA,
+          "same_checkout_test_source_SHA_and_canonical_source","same_commit_regression_not_proven")
     phase("P6_PRIMARY_BT_COSTS",bool(run) and run.get("status")=="NAUTILUS_RAW_BIDASK_EXECUTED" and
           run.get("swap_gate",{}).get("ready") is True and
           run.get("trade_count",0)>0 and

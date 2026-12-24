@@ -94,7 +94,7 @@ def main():
     runrec.update({"initial_balance":1000.0,"source_sha256":sha(source),"strategy_ir_sha256":evidence["strategy_ir_sha256"],
       "generated_strategy_sha256":gsha,"conversion_fidelity":evidence["conversion_fidelity"],"conversion_blockers":evidence["conversion_blockers"],"observed_trading_days":baseline["observed_utc_trading_days"],
       "selection_provenance":provenance,"oos_lock_manifest":lock,"wfa_primary_engine":"NautilusTrader BacktestEngine",
-      "oos_primary_engine":"NautilusTrader BacktestEngine","oos_selected_result":oos_record)
+      "oos_primary_engine":"NautilusTrader BacktestEngine","oos_selected_result":oos_record})
     result=finalize(runrec,out/"final")
     if a.research_mirror and result["evaluation"]["decision"]=="PASS":raise RuntimeError("RESEARCH_DATA_MUST_NOT_PASS")
     (out/"wfa_evidence.json").write_text(json.dumps({"provenance":provenance,"oos_lock":lock,"oos_selected":runrec["oos_selected_result"]},indent=2))

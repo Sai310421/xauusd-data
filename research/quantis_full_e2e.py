@@ -61,8 +61,14 @@ def main():
     evidence=json.loads((bundle/"compile_evidence.json").read_text())
     contract=json.loads((bundle/"runtime_contract.json").read_text())
     gsha=evidence["generated_strategy_sha256"]
-    baseline=run(bundle,a.catalog,out/"baseline.json",min_days=90)
-    first=int(baseline["covered_interval"]["first_ts_ns"]);last=int(baseline["covered_interval"]["last_ts_ns"]);span=last-first
+    # Lock the entire OOS boundary from registered MARKET DATA before executing
+    # any strategy. Never inspect full-period strategy performance pre-selection.
+    market_manifests=[json.loads((Path(root)/"catalog_manifest.json").read_text()) for root in a.catalog]
+    intervals=sorted((int(m["first_ts_ns"]),int(m["last_ts_ns"])) for m in market_manifests)
+    if len(intervals)!=4 or any(left[1]>=right[0] for left,right in zip(intervals,intervals[1:])):
+        raise RuntimeError("NONINDEPENDENT_OR_OVERLAPPING_REGISTERED_CATALOGS")
+    first=int(intervals[0][0]);last=int(intervals[-1][1]);span=last-first
+    if span<=0:raise RuntimeError("BAD_REGISTERED_INTERVAL")
     oos_cut=first+int(span*.80)
     lock={"locked_before_selection":True,"cutoff":str(__import__("pandas").to_datetime(oos_cut,unit="ns",utc=True)),"policy":"LAST_20_PERCENT_TIME_HELD_OUT_FROM_WFA"}
     lock["evidence_sha256"]=hashlib.sha256(json.dumps(lock,sort_keys=True).encode()).hexdigest()
@@ -125,7 +131,11 @@ def main():
     else:
         if pinned.get("schema_version")!=3:raise RuntimeError("PRODUCTION_EXPECTED_V3")
         raw_data_blockers=[]
-    runrec=baseline
+    # The final dashboard describes the FROZEN WFA-SELECTED strategy, not a
+    # silently substituted default-parameter baseline.
+    runrec=oos_replay
+    runrec["parameter_selection_basis"]="WFA_FROZEN_LAST_FOLD;NOT_SOURCE_DEFAULT_UNLESS_IDENTICAL"
+    runrec["source_default_rsi_level"]=24.0
     runrec["raw_data_fidelity_blockers"]=raw_data_blockers
     runrec["research_mode"]=bool(a.research_mirror)
     runrec["catalog_quality_evidence"]=pinned
@@ -133,7 +143,7 @@ def main():
     if len(set(runrec["catalog_identity"]))!=4 or not all(runrec["catalog_identity"]):
         raise RuntimeError("MASTER_CATALOG_INTEGRITY_EVIDENCE_MISSING")
     runrec.update({"initial_balance":1000.0,"source_sha256":sha(source),"strategy_ir_sha256":evidence["strategy_ir_sha256"],
-      "generated_strategy_sha256":gsha,"conversion_fidelity":evidence["conversion_fidelity"],"conversion_blockers":evidence["conversion_blockers"],"observed_trading_days":baseline["observed_utc_trading_days"],
+      "generated_strategy_sha256":gsha,"conversion_fidelity":evidence["conversion_fidelity"],"conversion_blockers":evidence["conversion_blockers"],"observed_trading_days":oos_replay["observed_utc_trading_days"],
       "selection_provenance":provenance,"oos_lock_manifest":lock,"wfa_primary_engine":"NautilusTrader BacktestEngine",
       "oos_primary_engine":"NautilusTrader BacktestEngine","oos_selected_result":oos_record})
     result=finalize(runrec,out/"final")

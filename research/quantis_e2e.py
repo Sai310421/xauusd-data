@@ -66,7 +66,7 @@ def metrics(trades,equity,initial=1000.0,total_cost=0.0,entries=None):
       "sortino":float(dr.mean()/ds*math.sqrt(252)) if len(down)>1 and ds>0 else None,"kelly_f":wr-(1-wr)/(aw/al) if aw>0 and al>0 else None,
       "avg_r":float(t.r.dropna().mean()) if "r" in t and t.r.notna().any() else None,"total_trades":int(len(t)),
       "daily_pnl":float(daily.mean()),"weekly_pnl":float(weekly.mean()),"monthly_pnl":float(monthly.mean()),"daily_return":float(dr.mean()) if len(dr) else None,"weekly_return":float(wr_ret.mean()) if len(wr_ret) else None,"monthly_return":float(mr_ret.mean()) if len(mr_ret) else None,
-      "green_months":int((monthly>0).sum()),"max_consecutive_losses":best,"cost_pct":100*total_cost/wins if wins>0 else None,"cost_pct_basis":"TOTAL_COST_OVER_GROSS_PROFIT",
+      "green_months":int((monthly>0).sum()),"max_consecutive_losses":best,"cost_pct":(100*total_cost/float(t.gross_pnl[t.gross_pnl>0].sum())) if "gross_pnl" in t and float(t.gross_pnl[t.gross_pnl>0].sum())>0 else None,"cost_pct_basis":"TOTAL_COST_OVER_POSITIVE_GROSS_PNL",
       "mae_price":float(t.mae_price.dropna().mean()) if "mae_price" in t and t.mae_price.notna().any() else None,"mfe_price":float(t.mfe_price.dropna().mean()) if "mfe_price" in t and t.mfe_price.notna().any() else None,"excursion_unit":"PRICE" if "mae_price" in t and "mfe_price" in t else None,"expectancy":float(p.mean()),
       "cvar":float(p[p<=q].mean()),"holding_time_sec":float((pd.to_datetime(t.exit_time,utc=True)-pd.to_datetime(t.entry_time,utc=True)).dt.total_seconds().mean()) if "entry_time" in t else None}
     result.update(freq)

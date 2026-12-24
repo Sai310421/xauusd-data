@@ -78,7 +78,7 @@ def main():
   "symbol":c["symbol"],"timeframe":c["timeframe"],"raw_event_count":event_count,"observed_utc_trading_days":observed,"minimum_observed_days_required":a.min_observed_days,
   "strategy_sha256":c["strategy_sha256"],"catalog_identity":[x.get("catalog_sha256") for x in mans],
   "covered_interval":{"first_ts_ns":actual_first,"last_ts_ns":actual_last},
-  "compiler_profile":c.get("compiler_profile"),"units_per_lot":float(upl),"params":params,"runtime_audit":getattr(strategy,"audit",{}),"trades":getattr(strategy,"trade_audit",[]),"equity":getattr(strategy,"equity_audit",[])}
+  "compiler_profile":c.get("compiler_profile"),"units_per_lot":float(upl),"params":params,"runtime_audit":getattr(strategy,"audit",{}),"trades":getattr(strategy,"trade_audit",[]),"entry_events":getattr(strategy,"entry_audit",[]),"equity":getattr(strategy,"equity_audit",[])}
  trades=out["trades"];out["order_count"]=out["runtime_audit"].get("orders_submitted",0);out["fill_count"]=out["runtime_audit"].get("fills",0);out["trade_count"]=len(trades)
  out["total_cost"]=sum(float(x.get("commission",0))+float(x.get("slippage",0))+float(x.get("swap",0)) for x in trades)
  if not out["equity"]:

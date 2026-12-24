@@ -4,7 +4,7 @@ import json
 import sys
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).parent))
-from quantis_e2e import wfa,independent_oos,metrics
+from quantis_e2e import wfa,independent_oos,metrics,fill_entry_frequency
 from verify_master_catalog import tree_digest
 from exness_rollover import crossed_metal_rollovers
 
@@ -89,4 +89,15 @@ if __name__=="__main__":
     test_exness_swap_rollover()
     empty=metrics([],[{"time":1,"equity":1000.0},{"time":2,"equity":900.0}])
     assert empty["total_trades"]==0 and abs(empty["max_dd"]-0.1)<1e-12
+    from datetime import datetime,timezone
+    def stamp(value):return int(datetime.fromisoformat(value).replace(tzinfo=timezone.utc).timestamp()*1e9)
+    fills=[{"time":stamp("2026-03-30T10:00:00"),"qty_lots":0.01},
+           {"time":stamp("2026-03-31T10:00:00"),"qty_lots":0.02},
+           {"time":stamp("2026-03-31T11:00:00"),"qty_lots":0.01}]
+    stats=fill_entry_frequency(fills)
+    assert stats["entry_count"]==3
+    assert abs(stats["daily_entries"]-1.5)<1e-12
+    assert abs(stats["avg_lots"]-(0.04/3))<1e-12
+    assert fill_entry_frequency(None)["entry_count"] is None
+    assert metrics([],[{"time":1,"equity":1000.0}],entries=fills)["entry_count"]==3
     print("QUANTIS_FAST_REGRESSION_PASS")

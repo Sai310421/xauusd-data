@@ -49,6 +49,19 @@ jobs:
           python research/verify_master_catalog.py --version 4 \
             --source-run ${{ github.event.workflow_run.id || github.run_id }} \
             --root catalog --out results/quantis-gdh/mirror4/current_catalog_manifest.json
+      - name: Attribute every 29 quote-free hour to dated trading holidays
+        run: |
+          python research/reconcile_mirror_holidays.py \
+            --manifest results/quantis-gdh/mirror4/current_catalog_manifest.json \
+            --out results/quantis-gdh/mirror4/holiday_reconciliation.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          x=json.loads(Path('results/quantis-gdh/mirror4/holiday_reconciliation.json').read_text())
+          assert x['status']=='HOLIDAY_PERIODS_MATCH'
+          assert x['all_open_hours_reviewed']==29
+          print('HOLIDAY_ASSOCIATION_ONLY_EXACT_HOURS_NOT_CERTIFIED',flush=True)
+          PY
       - name: Bounded actual Nautilus 2-day smoke
         run: |
           python research/quantis_bundle_runner.py \

@@ -70,7 +70,10 @@ def wfa(trades,folds=4,selection_provenance=None):
             return {"status":"INSUFFICIENT","reason":f"fold_{i+1}_zero_trades","folds":[]}
     if p["selected_params"]!=p["fold_results"][-1]["selected_params"]:
         return {"status":"BLOCKED","reason":"selected_params_inconsistent","folds":[]}
-    return {"status":"COMPLETE","selection_provenance":p,"folds":p["fold_results"]}
+    prices_complete=all(fold.get("train_cost_status")=="NAUTILUS_RAW_BIDASK_EXECUTED" and fold.get("validation_cost_status")=="NAUTILUS_RAW_BIDASK_EXECUTED" for fold in p["fold_results"])
+    return {"status":"COMPLETE" if prices_complete else "COST_INCOMPLETE",
+        "selection_provenance":p,"folds":p["fold_results"],
+        "reason":None if prices_complete else "swap_or_execution_cost_unpriced_during_wfa"}
 
 def independent_oos(run):
     r=run.get("oos_selected_result") or {}
@@ -80,18 +83,33 @@ def independent_oos(run):
         return {"status":"BLOCKED","reason":"oos_lock_hash_invalid"}
     cutoff=int(pd.to_datetime(m["cutoff"],utc=True).value)
     interval=r.get("covered_interval") or {}
-    valid=(r.get("status")=="NAUTILUS_RAW_BIDASK_EXECUTED"
+    try:
+        start=int(interval.get("first_ts_ns") or 0)
+        end=int(interval.get("last_ts_ns") or 0)
+        before=float(r.get("equity_at_cut"))
+        after=float(r.get("terminal_equity"))
+        reported=float(r.get("net"))
+    except (ValueError,TypeError):
+        return {"status":"BLOCKED","reason":"oos_continuous_equity_evidence_missing"}
+    valid=(r.get("mode")=="CONTINUOUS_HISTORICAL_REPLAY"
+        and r.get("inherited_state") is True
         and r.get("params")==p.get("selected_params")
         and m.get("locked_before_selection") is True
-        and r.get("trades",0)>0 and r.get("raw_event_count",0)>0
+        and int(r.get("oos_cut_ns") or 0)==cutoff
+        and r.get("raw_event_count",0)>0
         and r.get("strategy_sha256")==run.get("generated_strategy_sha256")
         and r.get("engine_version")==run.get("engine_version")
-        and int(interval.get("first_ts_ns") or 0)>=cutoff
-        and int(interval.get("last_ts_ns") or 0)>cutoff)
-    return {"status":"COMPLETE" if valid else "BLOCKED",
-            "reason":None if valid else "independent_oos_evidence_invalid",
-            "n":r.get("trades",0),"net":r.get("net"),
-            "lock_manifest":m,"params":r.get("params"),"covered_interval":interval}
+        and 0<start<cutoff<=end
+        and abs((after-before)-reported)<1e-8
+        and r.get("trades",0)>=0
+        and r.get("status") in ("NAUTILUS_RAW_BIDASK_EXECUTED","BLOCKED_SWAP_SCHEDULE_REQUIRED"))
+    full_cost=(r.get("status")=="NAUTILUS_RAW_BIDASK_EXECUTED")
+    status=("COMPLETE" if full_cost else "COST_INCOMPLETE") if valid else "BLOCKED"
+    return {"status":status,"reason":None if valid and full_cost else
+        ("oos_unpriced_swap" if valid else "independent_oos_continuous_replay_evidence_invalid"),
+        "n":r.get("trades",0),"net":r.get("net"),
+        "lock_manifest":m,"params":r.get("params"),"covered_interval":interval,
+        "equity_at_cut":before,"terminal_equity":after}
 
 def mc(trades,runs=1000,seed=310421,block_size=None):
     p=np.array([x["pnl"] for x in trades],float)

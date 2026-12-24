@@ -7,6 +7,7 @@ sys.path.insert(0,str(Path(__file__).parent))
 from quantis_e2e import wfa,independent_oos,metrics,fill_entry_frequency
 from verify_master_catalog import tree_digest
 from exness_rollover import crossed_metal_rollovers
+from reconcile_mirror_holidays import reconcile,HOLIDAYS
 
 def sha(x):
     return hashlib.sha256(json.dumps(x,sort_keys=True).encode()).hexdigest()
@@ -46,6 +47,17 @@ def test_evidence():
     payload["mode"]="CONTINUOUS_HISTORICAL_REPLAY"
     payload["status"]="BLOCKED_SWAP_SCHEDULE_REQUIRED"
     assert independent_oos(run)["status"]=="COST_INCOMPLETE"
+
+def test_mirror_holiday_attribution():
+    expected=[hour for notice in HOLIDAYS.values() for hour in notice["hours"]]
+    assert len(expected)==29 and len(set(expected))==29
+    tagged={"open_hour_gaps":{"a":[],"b":expected[:23],
+                             "c":expected[23:25],"d":expected[25:]}}
+    passed=reconcile(tagged)
+    assert passed["status"]=="HOLIDAY_PERIODS_MATCH"
+    assert passed["all_open_hours_reviewed"]==29
+    tagged["open_hour_gaps"]["d"][-1]="2026-06-18T20:00:00+00:00"
+    assert reconcile(tagged)["status"]=="UNRECONCILED_GAPS"
 
 def test_exness_swap_rollover():
     from datetime import datetime, timezone
@@ -87,6 +99,7 @@ if __name__=="__main__":
     test_hash_identity()
     test_evidence()
     test_exness_swap_rollover()
+    test_mirror_holiday_attribution()
     empty=metrics([],[{"time":1,"equity":1000.0},{"time":2,"equity":900.0}])
     assert empty["total_trades"]==0 and abs(empty["max_dd"]-0.1)<1e-12
     from datetime import datetime,timezone

@@ -17,7 +17,7 @@ jobs:
     timeout-minutes: 360
     concurrency:
       group: quantis-gdh-mirror4-e2e
-      cancel-in-progress: false
+      cancel-in-progress: ${{ github.event_name == 'push' }}
     env:
       RAW_MIRROR_PIN: 8d99af2b29bb6ad45a7f71501ef873fd38830b04
     steps:

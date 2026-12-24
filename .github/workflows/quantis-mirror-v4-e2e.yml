@@ -1,0 +1,106 @@
+name: QUANTIS GoldDipHarvest Pinned Mirror v4 Research E2E
+on:
+  workflow_run:
+    workflows: [QUANTIS Pinned Raw Tick Mirror v4 Nautilus Catalog]
+    types: [completed]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  mirror-research-e2e:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    concurrency:
+      group: quantis-gdh-mirror4-e2e
+      cancel-in-progress: false
+    env:
+      RAW_MIRROR_PIN: 8d99af2b29bb6ad45a7f71501ef873fd38830b04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: python -m pip install "nautilus_trader==1.230.0" numpy pandas pyarrow matplotlib pytest
+      - name: Retrieve all 4 successful mirror-v4 catalogs from same builder run
+        if: github.event_name == 'workflow_run'
+        uses: actions/download-artifact@v4
+        with:
+          pattern: xauusd-mirror-v4-*
+          path: catalog
+          merge-multiple: false
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+      - name: Restore exact cached mirror source when manually dispatched
+        if: github.event_name != 'workflow_run'
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            catalog/xauusd-mirror-v4-a
+            catalog/xauusd-mirror-v4-b
+            catalog/xauusd-mirror-v4-c
+            catalog/xauusd-mirror-v4-d
+          key: quantis-mirror-v4-research-manual
+      - name: Compile all modules, source identity and generated strategy
+        env:
+          PYTHONPATH: research/quantis_compiler
+        run: |
+          set -euo pipefail
+          python -m compileall -q research/quantis_compiler research/quantis_e2e.py research/quantis_full_e2e.py research/quantis_bundle_runner.py research/verify_master_catalog.py
+          base64 -d bt_sources/GoldDipHarvest.mq5.b64 > bt_sources/GoldDipHarvest.mq5
+          test "$(sha256sum bt_sources/GoldDipHarvest.mq5 | cut -d' ' -f1)" = "54a0c8fa8c32f97c5b01886bb7b1da4264575d8c375b35f84d7d37eb85122081"
+          python research/quantis_compiler/quantis_compile.py bt_sources/GoldDipHarvest.mq5 --out results/quantis-gdh/mirror4/bundle
+          python -m py_compile results/quantis-gdh/mirror4/bundle/generated_strategy.py
+      - name: Validate 4 catalog SHA, source pin and identify all unexplained gaps
+        run: |
+          mkdir -p results/quantis-gdh/mirror4
+          python research/verify_master_catalog.py --version 4 \
+            --source-run ${{ github.event.workflow_run.id || github.run_id }} \
+            --root catalog --out results/quantis-gdh/mirror4/current_catalog_manifest.json
+      - name: Bounded actual Nautilus 2-day smoke
+        run: |
+          python research/quantis_bundle_runner.py \
+            --bundle results/quantis-gdh/mirror4/bundle \
+            --catalog catalog/xauusd-mirror-v4-a \
+            --result results/quantis-gdh/mirror4/smoke.json \
+            --start-ns 1771977600000000000 --end-ns 1772150400000000000 \
+            --min-observed-days 1
+          python - <<'PY'
+          import json
+          x=json.load(open("results/quantis-gdh/mirror4/smoke.json"))
+          assert x["raw_event_count"]>1000
+          assert x["runtime_audit"]["ticks"]==x["raw_event_count"]
+          assert x["equity"] and "max_tick_dd" in x["runtime_audit"]
+          print("NAUTILUS_2DAY_SMOKE_PASS",x["raw_event_count"],flush=True)
+          PY
+      - name: Full period raw quote WFA OOS MC and diagnostic dashboard
+        run: |
+          python research/quantis_full_e2e.py \
+            --source bt_sources/GoldDipHarvest.mq5 \
+            --bundle results/quantis-gdh/mirror4/bundle \
+            --catalog catalog/xauusd-mirror-v4-a \
+            --catalog catalog/xauusd-mirror-v4-b \
+            --catalog catalog/xauusd-mirror-v4-c \
+            --catalog catalog/xauusd-mirror-v4-d \
+            --out results/quantis-gdh/mirror4 --research-mirror
+      - name: Research diagnostics must never be falsely classified PASS
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          d=Path("results/quantis-gdh/mirror4/final")
+          x=json.loads((d/"evaluation.json").read_text())
+          assert x["evaluation"]["decision"]=="HOLD",x["evaluation"]
+          assert x["raw_event_count"]>0 and x["observed_trading_days"]>=90
+          assert x["metrics"]["max_dd"]>=0 and x["metrics"]["total_trades"]>=0
+          assert (d/"dashboard.png").is_file()
+          assert x["raw_data_fidelity_blockers"],"Unverified mirror cannot receive PASS"
+          print("RESEARCH_EVIDENCE_COMPLETE_BUT_NOT_ACCEPTANCE_PASS",x["evaluation"],flush=True)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: quantis-gdh-mirror-v4-results-${{ github.run_id }}
+          path: results/quantis-gdh/mirror4
+          retention-days: 90
+          if-no-files-found: warn

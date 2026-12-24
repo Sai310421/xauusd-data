@@ -3,7 +3,7 @@ The mirror is a secondary redistributor, NEVER silently relabeled as the primary
 No OHLC reconstruction, interpolation, deduplication, or synthetic quotes are permitted.
 """
 from __future__ import annotations
-import argparse, collections, datetime as dt, json, tempfile
+import argparse, collections, datetime as dt, json, tempfile, re
 from pathlib import Path
 import pandas as pd
 from nautilus_trader.persistence.catalog import ParquetDataCatalog
@@ -21,8 +21,9 @@ def main():
     ap.add_argument("--start",required=True)
     ap.add_argument("--days",type=int,required=True)
     ap.add_argument("--catalog",type=Path,required=True)
-    ap.add_argument("--chunk",required=True,choices=list("abcd"))
+    ap.add_argument("--chunk",required=True)
     a=ap.parse_args()
+    if re.fullmatch(r"[a-z][a-z0-9_-]{0,31}",a.chunk) is None:raise SystemExit("INVALID_CHUNK_IDENTIFIER")
     start=dt.date.fromisoformat(a.start);end=start+dt.timedelta(days=a.days)
     assert a.days>0 and end.year==2026
     root=a.catalog;root.mkdir(parents=True,exist_ok=True)

@@ -9,6 +9,7 @@ from verify_master_catalog import tree_digest
 from exness_rollover import crossed_metal_rollovers
 from reconcile_mirror_holidays import reconcile,HOLIDAYS
 from quantis_full_e2e import _can_reuse
+from plan_raw_bidask_delta import plan
 
 def sha(x):
     return hashlib.sha256(json.dumps(x,sort_keys=True).encode()).hexdigest()
@@ -48,6 +49,25 @@ def test_evidence():
     payload["mode"]="CONTINUOUS_HISTORICAL_REPLAY"
     payload["status"]="BLOCKED_SWAP_SCHEDULE_REQUIRED"
     assert independent_oos(run)["status"]=="COST_INCOMPLETE"
+
+def test_incremental_master_plan():
+    idx=json.loads(Path("research/master_catalog_index_v4.json").read_text())
+    weeks=[{"file":"XAUUSD_2026_w27.csv.gz","date_from":"2026-07-02","date_to_exclusive":"2026-07-09"},
+           {"file":"XAUUSD_2026_w28.csv.gz","date_from":"2026-07-09","date_to_exclusive":"2026-07-16"}]
+    source={"coverage":{"to_exclusive":"2026-07-16"},"files":weeks}
+    result=plan(idx,source)
+    assert result["previous_master_end_exclusive"]=="2026-07-03"
+    assert result["partition_count"]==1
+    assert result["partitions"][0]["start"]=="2026-07-03"
+    assert result["partitions"][0]["days"]==13
+    assert result["overwrite_existing"] is False
+    missing=json.loads(json.dumps(source));missing["files"]=weeks[1:]
+    try:plan(idx,missing)
+    except ValueError:pass
+    else:raise AssertionError("gap was accepted")
+    try:plan(idx,source,source_pin="untrusted-head")
+    except ValueError:pass
+    else:raise AssertionError("unpinned source accepted")
 
 def test_checkpoint_contract():
     import tempfile
@@ -122,6 +142,7 @@ if __name__=="__main__":
     test_exness_swap_rollover()
     test_mirror_holiday_attribution()
     test_checkpoint_contract()
+    test_incremental_master_plan()
     empty=metrics([],[{"time":1,"equity":1000.0},{"time":2,"equity":900.0}])
     assert empty["total_trades"]==0 and abs(empty["max_dd"]-0.1)<1e-12
     from datetime import datetime,timezone

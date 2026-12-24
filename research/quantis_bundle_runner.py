@@ -50,7 +50,7 @@ def main():
  params=json.loads(a.params_json);strategy=m.GeneratedStrategy(cfg,params=params);engine.add_strategy(strategy)
  day_ns=86_400_000_000_000
  current=(first_bound//day_ns)*day_ns
- observed_dates=set();event_count=0;actual_first=None;actual_last=None
+ observed_dates=set();event_count=0;actual_first=None;actual_last=None;zero_size_quote_count=0
  while current<end_bound:
   lo=max(current,first_bound);hi=min(current+day_ns,end_bound)
   batch=[]
@@ -67,6 +67,7 @@ def main():
    actual_first=int(batch[0].ts_event) if actual_first is None else min(actual_first,int(batch[0].ts_event))
    actual_last=int(batch[-1].ts_event) if actual_last is None else max(actual_last,int(batch[-1].ts_event))
    event_count+=len(batch);observed_dates.add(current//day_ns)
+   zero_size_quote_count+=sum(1 for quote in batch if num(quote.bid_size)<=0 or num(quote.ask_size)<=0)
    engine.add_data(l1(batch));engine.run(streaming=True);engine.clear_data()
    print(f"BT_DAY_COMPLETE day_ns={current} ticks={len(batch)} cumulative={event_count}",flush=True)
   current+=day_ns
@@ -75,7 +76,7 @@ def main():
  if event_count<=0:raise SystemExit("NO_RAW_QUOTE_TICKS")
  if observed<a.min_observed_days:raise SystemExit(f"INSUFFICIENT_TRADING_DAYS:{observed}<{a.min_observed_days}")
  out={"status":"NAUTILUS_RAW_BIDASK_EXECUTED","engine":"NautilusTrader BacktestEngine","engine_version":getattr(nautilus_trader,"__version__","unknown"),
-  "symbol":c["symbol"],"timeframe":c["timeframe"],"raw_event_count":event_count,"observed_utc_trading_days":observed,"minimum_observed_days_required":a.min_observed_days,
+  "symbol":c["symbol"],"timeframe":c["timeframe"],"raw_event_count":event_count,"synthetic_l1_size_quote_count":zero_size_quote_count,"observed_utc_trading_days":observed,"minimum_observed_days_required":a.min_observed_days,
   "strategy_sha256":c["strategy_sha256"],"catalog_identity":[x.get("catalog_sha256") for x in mans],
   "covered_interval":{"first_ts_ns":actual_first,"last_ts_ns":actual_last},
   "compiler_profile":c.get("compiler_profile"),"units_per_lot":float(upl),"params":params,"runtime_audit":getattr(strategy,"audit",{}),"trades":getattr(strategy,"trade_audit",[]),"entry_events":getattr(strategy,"entry_audit",[]),"equity":getattr(strategy,"equity_audit",[])}
@@ -86,6 +87,8 @@ def main():
  # Downstream metrics require chronological mark-to-market equity, not close-only balance snapshots.
  out["equity"].sort(key=lambda x:int(x["time"]))
  out["execution_assumptions"]={
+  "raw_zero_size_quote_count":zero_size_quote_count,
+  "synthetic_one_unit_quote_size_if_zero":zero_size_quote_count>0,
   "risk_engine_bypass":True,
   "broker":"EXNESS_BROKER_CONFIGURATION_NOT_REPLAYED",
   "margin_model":"NAUTILUS_SIM_HEDGING_LEVERAGE_2000_FIXED",

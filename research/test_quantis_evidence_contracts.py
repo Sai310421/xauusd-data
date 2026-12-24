@@ -17,8 +17,8 @@ def test_evidence():
        "train_windows":[[10,40],[10,60]],
        "validation_windows":[[40,60],[60,80]],
        "fold_results":[
-           {"train":[10,40],"validation":[40,60],"selected_params":{"Inp_RsiBuyLevel":22},"train_trades":4,"validation_trades":2},
-           {"train":[10,60],"validation":[60,80],"selected_params":{"Inp_RsiBuyLevel":24},"train_trades":6,"validation_trades":3}]}
+           {"train":[10,40],"validation":[40,60],"selected_params":{"Inp_RsiBuyLevel":22},"train_trades":4,"validation_trades":2,"train_cost_status":"NAUTILUS_RAW_BIDASK_EXECUTED","validation_cost_status":"NAUTILUS_RAW_BIDASK_EXECUTED"},
+           {"train":[10,60],"validation":[60,80],"selected_params":{"Inp_RsiBuyLevel":24},"train_trades":6,"validation_trades":3,"train_cost_status":"NAUTILUS_RAW_BIDASK_EXECUTED","validation_cost_status":"NAUTILUS_RAW_BIDASK_EXECUTED"}]}
     p["evidence_sha256"]=sha(p)
     assert wfa([],selection_provenance=p)["status"]=="COMPLETE"
     broken=json.loads(json.dumps(p))
@@ -28,12 +28,20 @@ def test_evidence():
     lock["evidence_sha256"]=sha(lock)
     payload={"status":"NAUTILUS_RAW_BIDASK_EXECUTED","params":{"Inp_RsiBuyLevel":24},
              "trades":2,"raw_event_count":200,"strategy_sha256":"generated","engine_version":"1.230.0",
-             "covered_interval":{"first_ts_ns":80,"last_ts_ns":90},"net":2.0}
+             "covered_interval":{"first_ts_ns":10,"last_ts_ns":90},"net":2.0,
+             "mode":"CONTINUOUS_HISTORICAL_REPLAY","inherited_state":True,"oos_cut_ns":80,
+             "equity_at_cut":1000.0,"terminal_equity":1002.0}
     run={"selection_provenance":p,"oos_lock_manifest":lock,"oos_selected_result":payload,
          "generated_strategy_sha256":"generated","engine_version":"1.230.0"}
     assert independent_oos(run)["status"]=="COMPLETE"
     payload["params"]={"Inp_RsiBuyLevel":99}
     assert independent_oos(run)["status"]=="BLOCKED"
+    payload["params"]={"Inp_RsiBuyLevel":24}
+    payload["mode"]="COLD_START_RESET"
+    assert independent_oos(run)["status"]=="BLOCKED"
+    payload["mode"]="CONTINUOUS_HISTORICAL_REPLAY"
+    payload["status"]="BLOCKED_SWAP_SCHEDULE_REQUIRED"
+    assert independent_oos(run)["status"]=="COST_INCOMPLETE"
 
 def test_exness_swap_rollover():
     from datetime import datetime, timezone

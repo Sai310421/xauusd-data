@@ -98,7 +98,11 @@ def main():
   "slippage":"SIMULATED_NOT_LIVE_BROKER_FILLS"}
  out["cost_model"]={"spread":"RAW_BIDASK_NATIVE","commission_per_lot_side":12.0,"slippage":"SIMULATED_FILL_MINUS_TRIGGER_TOUCH","swap":"0_ONLY_WHEN_NO_EXNESS_STANDARD_ROLLOVER;OTHERWISE_BLOCK","rebates_in_performance":False}
  # Conservative proxy only: broker rollover schedule is not registered. Any UTC-date-spanning basket is blocked rather than assuming zero swap.
- rollover_events=sorted(set(event for trade in trades for event in crossed_metal_rollovers(trade["entry_time"],trade["exit_time"])))
+ rollover_events=set(event for trade in trades for event in crossed_metal_rollovers(trade["entry_time"],trade["exit_time"]))
+ open_basket=getattr(strategy,"_basket",None)
+ if open_basket is not None and open_basket.get("entries") and actual_last is not None:
+  rollover_events.update(crossed_metal_rollovers(open_basket["entry_ts"],actual_last))
+ rollover_events=sorted(rollover_events)
  crosses_rollover=bool(rollover_events)
  out["swap_gate"]={"ready":not crosses_rollover,"crosses_rollover":crosses_rollover,"standard_rollover_events":rollover_events,
                    "schedule_source":"https://get.exness.help/hc/en-us/articles/360014709151-About-swap",

@@ -50,6 +50,23 @@ def test_evidence():
     payload["status"]="BLOCKED_SWAP_SCHEDULE_REQUIRED"
     assert independent_oos(run)["status"]=="COST_INCOMPLETE"
 
+def test_no_oos_lookahead_and_final_selected_identity():
+    import ast
+    source=Path("research/quantis_full_e2e.py").read_text()
+    root=ast.parse(source)
+    main=next(x for x in root.body if isinstance(x,ast.FunctionDef) and x.name=="main")
+    calls=list(ast.walk(main))
+    runs=[x.lineno for x in calls if isinstance(x,ast.Call) and
+          isinstance(x.func,ast.Name) and x.func.id=="run"]
+    locks=[x.lineno for x in calls if isinstance(x,ast.Call) and
+           isinstance(x.func,ast.Attribute) and x.func.attr=="write_text" and
+           "oos_lock_before_selection.json" in (ast.get_source_segment(source,x) or "")]
+    assert runs and locks and max(locks)<min(runs)
+    assert "baseline=run(" not in source
+    assert "runrec=oos_replay" in source
+    assert "CONTINUOUS_HISTORICAL_REPLAY" in source
+    assert "equity_at_cut" in source
+
 def test_incremental_master_plan():
     idx=json.loads(Path("research/master_catalog_index_v4.json").read_text())
     weeks=[{"file":"XAUUSD_2026_w27.csv.gz","date_from":"2026-07-02","date_to_exclusive":"2026-07-09"},
@@ -143,6 +160,7 @@ if __name__=="__main__":
     test_mirror_holiday_attribution()
     test_checkpoint_contract()
     test_incremental_master_plan()
+    test_no_oos_lookahead_and_final_selected_identity()
     empty=metrics([],[{"time":1,"equity":1000.0},{"time":2,"equity":900.0}])
     assert empty["total_trades"]==0 and abs(empty["max_dd"]-0.1)<1e-12
     from datetime import datetime,timezone

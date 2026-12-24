@@ -1,0 +1,45 @@
+name: QUANTIS Mirror v4 Market Gap Attribution
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [bt_requests/quantis_mirror_gap_audit.request]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  classify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: xauusd-mirror-v4-*
+          path: catalog
+          merge-multiple: false
+          run-id: 51480600848
+          github-token: ${{ github.token }}
+      - name: Enumerate every unverified source-open hour and adjacent quote counts
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          out={}
+          for part in "abcd":
+              m=json.loads((Path("catalog")/f"xauusd-mirror-v4-{part}"/"catalog_manifest.json").read_text())
+              hours=m["stats"]["XAUUSD"]["hourly_coverage"]
+              holes=[{"hour":x["hour"],"previous":hours[i-1]["ticks"] if i else None,
+                      "next":hours[i+1]["ticks"] if i+1<len(hours) else None}
+                     for i,x in enumerate(hours) if x["status"]=="UNVERIFIED_OPEN_HOUR_EMPTY"]
+              out[part]=holes
+              print("CHUNK",part,"UNKNOWN_HOURS",len(holes),flush=True)
+              for item in holes:print("UNVERIFIED_HOUR",part,item,flush=True)
+          Path("market_gap_evidence.json").write_text(json.dumps(out,indent=2))
+          assert sum(map(len,out.values()))==29
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: quantis-v4-open-hour-gap-audit
+          path: market_gap_evidence.json
+          retention-days: 90

@@ -1,0 +1,57 @@
+{
+  "schema_version": 1,
+  "dataset_id": "XAUUSD_MIRROR_RAW_BIDASK_20260225_128CAL_V4",
+  "status": "RESEARCH_NOT_CERTIFIED",
+  "instrument_id": "XAUUSD.SIM",
+  "source_provider": "Dukascopy BI5; rehosted via Touhid-HZ/xauusd-tick-data-2026",
+  "source_git_commit": "8d99af2b29bb6ad45a7f71501ef873fd38830b04",
+  "source_integrity_check": "Independent raw BI5 3 full hours 43472 tick records exact ts/price/vol; not full period",
+  "build_run_id": 51480600848,
+  "build_run_url": "https://github.com/Sai310421/xauusd-data/actions/runs/51480600848",
+  "nautilus_version": "1.230.0",
+  "calendar_days": 128,
+  "observed_days_require": 90,
+  "total_ticks": 34997917,
+  "unverified_open_hours": 29,
+  "holiday_classification": "Official dated notices, exact hours inferred from quote absence; independently inspect",
+  "storage": "Actions artifacts and cache; 90-day artifact expiration; original source pinned; NOT permanent raw-data storage",
+  "archive_republication_status": "NOT_APPROVED_IN_PUBLIC_REPOSITORY",
+  "chunks": {
+    "a": {
+      "ticks": 9460769,
+      "first_date": "2026-02-25",
+      "calendar_days": 32,
+      "unknown_hours": 0,
+      "catalog_sha256": "ee4466c70c2b90367669ad150350cc04533b5de59684ce4139a03f6b71be6466",
+      "artifact_id": 17725213291,
+      "artifact_sha256": "8551e244c7d5ee3a4a1a870c2be883ac5bf44721b51d9b9a62ae4481808c9570"
+    },
+    "b": {
+      "ticks": 7866522,
+      "first_date": "2026-03-29",
+      "calendar_days": 32,
+      "unknown_hours": 23,
+      "catalog_sha256": "74d88a60acfc3d1a4a07ae74c86850ae5ca23d571dfcd3c0fe5d2d1ce34b0662",
+      "artifact_id": 17724689439,
+      "artifact_sha256": "a7e94199b0cc8f63b48ac769c132547bf9e60cf12c9e027124508e91d01fab81"
+    },
+    "c": {
+      "ticks": 8774888,
+      "first_date": "2026-04-30",
+      "calendar_days": 32,
+      "unknown_hours": 2,
+      "catalog_sha256": "c7ff3285b59ad560064747714a4c8c868bcea0ee7df4848b5174eaf78b72c621",
+      "artifact_id": 17724583530,
+      "artifact_sha256": "95471807bf4e8db85dad46d84bbf00b41fb35e7486a9595a9e071837212891c5"
+    },
+    "d": {
+      "ticks": 8895738,
+      "first_date": "2026-06-01",
+      "calendar_days": 32,
+      "unknown_hours": 4,
+      "catalog_sha256": "5f25bb1bbdeff862542867a1a86276bd1361a0d1aa6133869a5ceb05955b18a1",
+      "artifact_id": 17726225124,
+      "artifact_sha256": "ba754bdc1a63311d80ce0a1cb554e1a56683b9fe98e1f2a60dcb3d15eec89510"
+    }
+  }
+}

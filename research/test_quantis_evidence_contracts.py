@@ -17,13 +17,17 @@ def test_evidence():
        "train_windows":[[10,40],[10,60]],
        "validation_windows":[[40,60],[60,80]],
        "fold_results":[
-           {"train":[10,40],"validation":[40,60],"selected_params":{"Inp_RsiBuyLevel":22},"train_trades":4,"validation_trades":2,"train_cost_status":"NAUTILUS_RAW_BIDASK_EXECUTED","validation_cost_status":"NAUTILUS_RAW_BIDASK_EXECUTED"},
-           {"train":[10,60],"validation":[60,80],"selected_params":{"Inp_RsiBuyLevel":24},"train_trades":6,"validation_trades":3,"train_cost_status":"NAUTILUS_RAW_BIDASK_EXECUTED","validation_cost_status":"NAUTILUS_RAW_BIDASK_EXECUTED"}]}
+           {"train":[10,40],"validation":[40,60],"selected_params":{"Inp_RsiBuyLevel":22},"train_trades":4,"validation_trades":2,"train_cost_status":"NAUTILUS_RAW_BIDASK_EXECUTED","validation_cost_status":"NAUTILUS_RAW_BIDASK_EXECUTED","validation_mode":"CONTINUOUS_HISTORICAL_REPLAY","validation_initial_equity":1000.0,"validation_terminal_equity":1002.0,"validation_net":2.0},
+           {"train":[10,60],"validation":[60,80],"selected_params":{"Inp_RsiBuyLevel":24},"train_trades":6,"validation_trades":3,"train_cost_status":"NAUTILUS_RAW_BIDASK_EXECUTED","validation_cost_status":"NAUTILUS_RAW_BIDASK_EXECUTED","validation_mode":"CONTINUOUS_HISTORICAL_REPLAY","validation_initial_equity":1000.0,"validation_terminal_equity":1002.0,"validation_net":2.0}]}
     p["evidence_sha256"]=sha(p)
     assert wfa([],selection_provenance=p)["status"]=="COMPLETE"
     broken=json.loads(json.dumps(p))
     broken["selected_params"]["Inp_RsiBuyLevel"]=99
     assert wfa([],selection_provenance=broken)["status"]=="BLOCKED"
+    cold=json.loads(json.dumps(p))
+    cold["fold_results"][0]["validation_mode"]="COLD_START_RESET"
+    cold["evidence_sha256"]=sha(cold)
+    assert wfa([],selection_provenance=cold)["status"]=="BLOCKED"
     lock={"locked_before_selection":True,"cutoff":"1970-01-01 00:00:00.000000080+00:00"}
     lock["evidence_sha256"]=sha(lock)
     payload={"status":"NAUTILUS_RAW_BIDASK_EXECUTED","params":{"Inp_RsiBuyLevel":24},

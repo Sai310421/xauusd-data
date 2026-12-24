@@ -2,7 +2,7 @@
 Primary evidence comes from the compiled strategy executed by Nautilus, never the reference oracle.
 """
 from __future__ import annotations
-import argparse,hashlib,importlib.util,json
+import argparse,hashlib,importlib.util,importlib.metadata,json
 from decimal import Decimal
 from pathlib import Path
 import nautilus_trader
@@ -75,7 +75,7 @@ def main():
  observed=len(observed_dates)
  if event_count<=0:raise SystemExit("NO_RAW_QUOTE_TICKS")
  if observed<a.min_observed_days:raise SystemExit(f"INSUFFICIENT_TRADING_DAYS:{observed}<{a.min_observed_days}")
- out={"status":"NAUTILUS_RAW_BIDASK_EXECUTED","engine":"NautilusTrader BacktestEngine","engine_version":getattr(nautilus_trader,"__version__","unknown"),
+ out={"status":"NAUTILUS_RAW_BIDASK_EXECUTED","engine":"NautilusTrader BacktestEngine","engine_version":importlib.metadata.version("nautilus_trader"),
   "symbol":c["symbol"],"timeframe":c["timeframe"],"raw_event_count":event_count,"synthetic_l1_size_quote_count":zero_size_quote_count,"observed_utc_trading_days":observed,"minimum_observed_days_required":a.min_observed_days,
   "requested_interval_ns":{"start":a.start_ns,"end":a.end_ns},
   "strategy_sha256":c["strategy_sha256"],"catalog_identity":[x.get("catalog_sha256") for x in mans],

@@ -77,6 +77,7 @@ def main():
  if observed<a.min_observed_days:raise SystemExit(f"INSUFFICIENT_TRADING_DAYS:{observed}<{a.min_observed_days}")
  out={"status":"NAUTILUS_RAW_BIDASK_EXECUTED","engine":"NautilusTrader BacktestEngine","engine_version":getattr(nautilus_trader,"__version__","unknown"),
   "symbol":c["symbol"],"timeframe":c["timeframe"],"raw_event_count":event_count,"synthetic_l1_size_quote_count":zero_size_quote_count,"observed_utc_trading_days":observed,"minimum_observed_days_required":a.min_observed_days,
+  "requested_interval_ns":{"start":a.start_ns,"end":a.end_ns},
   "strategy_sha256":c["strategy_sha256"],"catalog_identity":[x.get("catalog_sha256") for x in mans],
   "covered_interval":{"first_ts_ns":actual_first,"last_ts_ns":actual_last},
   "compiler_profile":c.get("compiler_profile"),"units_per_lot":float(upl),"params":params,"runtime_audit":getattr(strategy,"audit",{}),"trades":getattr(strategy,"trade_audit",[]),"entry_events":getattr(strategy,"entry_audit",[]),"equity":getattr(strategy,"equity_audit",[])}

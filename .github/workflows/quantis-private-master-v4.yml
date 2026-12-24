@@ -1,0 +1,70 @@
+name: Promote QUANTIS v4 Raw BidAsk Master to Private Durable Release
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: quantis-private-master-v4-promotion
+  cancel-in-progress: false
+jobs:
+  private-promotion:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fail closed until repository is PRIVATE
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          private="$(gh api repos/${{ github.repository }} --jq '.private')"
+          if [[ "$private" != "true" ]]; then
+            echo "EXTERNAL_BLOCKER_REPOSITORY_NOT_PRIVATE: refusing to republish third-party quote archive"
+            exit 20
+          fi
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: xauusd-mirror-v4-*
+          path: master-staging
+          merge-multiple: false
+          run-id: 51480600848
+          github-token: ${{ github.token }}
+      - name: Verify pinned exact 34,997,917 raw quotes and four independent catalog SHA hashes
+        run: |
+          set -euo pipefail
+          python research/verify_master_catalog.py --version 4 --source-run 51480600848 --root master-staging --out master_manifest.json
+          python - <<'PY'
+          import json
+          m=json.load(open("master_manifest.json"))
+          ref=json.load(open("research/master_catalog_index_v4.json"))
+          assert m["total_ticks"]==ref["total_ticks"]==34997917
+          assert sum(len(x) for x in m["open_hour_gaps"].values())==29
+          for c in "abcd":
+              assert m["parts"][c]["catalog_sha256"]==ref["chunks"][c]["catalog_sha256"]
+              assert m["parts"][c]["ticks"]==ref["chunks"][c]["ticks"]
+          assert m["schema_version"]==4
+          print("PRIVACY_AND_ALL_FOUR_CATALOG_HASHES_PASS")
+          PY
+      - name: Package without overwriting source artifacts
+        run: |
+          set -euo pipefail
+          for c in a b c d; do
+            tar -czf "quantis-mirror-v4-$c.tar.gz" -C master-staging "xauusd-mirror-v4-$c"
+            sha256sum "quantis-mirror-v4-$c.tar.gz" >> SHA256SUMS
+          done
+          cp research/master_catalog_index_v4.json provenance_index.json
+      - name: Publish restricted Master Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=quantis-xauusd-20260225-90bd-mirror-v4
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "RELEASE_ALREADY_EXISTS_NO_OVERWRITE"; exit 21
+          fi
+          gh release create "$tag" quantis-mirror-v4-*.tar.gz SHA256SUMS master_manifest.json provenance_index.json \
+            --title "QUANTIS Research XAUUSD Raw BidAsk Master v4" \
+            --notes "Private research only. Mirror pinned to 8d99af2b; 29 holiday-associated hours. Exness fills/margin/swap and full source-vendor identity NOT certified."

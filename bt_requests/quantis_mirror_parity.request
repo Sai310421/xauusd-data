@@ -1,1 +1,2 @@
 direct Dukascopy BI5 tick by tick mirror cross-check three hours independent
+stdlib-only audit dependency repair and strict identical-hour comparison

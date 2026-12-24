@@ -2,7 +2,6 @@
 from __future__ import annotations
 import argparse,csv,datetime as dt,gzip,hashlib,json,lzma,struct,time,urllib.request,urllib.error
 from pathlib import Path
-import pandas as pd
 REC=struct.Struct(">3i2f")
 SRC="https://raw.githubusercontent.com/Touhid-HZ/xauusd-tick-data-2026/"
 PIN="8d99af2b29bb6ad45a7f71501ef873fd38830b04"

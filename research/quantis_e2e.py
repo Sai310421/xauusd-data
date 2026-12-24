@@ -68,7 +68,7 @@ def metrics(trades,equity,initial=1000.0,total_cost=0.0,entries=None):
       "daily_pnl":float(daily.mean()),"weekly_pnl":float(weekly.mean()),"monthly_pnl":float(monthly.mean()),"daily_return":float(dr.mean()) if len(dr) else None,"weekly_return":float(wr_ret.mean()) if len(wr_ret) else None,"monthly_return":float(mr_ret.mean()) if len(mr_ret) else None,
       "green_months":int((monthly>0).sum()),"max_consecutive_losses":best,"cost_pct":(100*total_cost/float(t.gross_pnl[t.gross_pnl>0].sum())) if "gross_pnl" in t and float(t.gross_pnl[t.gross_pnl>0].sum())>0 else None,"cost_pct_basis":"TOTAL_COST_OVER_POSITIVE_GROSS_PNL",
       "mae_price":float(t.mae_price.dropna().mean()) if "mae_price" in t and t.mae_price.notna().any() else None,"mfe_price":float(t.mfe_price.dropna().mean()) if "mfe_price" in t and t.mfe_price.notna().any() else None,"excursion_unit":"PRICE" if "mae_price" in t and "mfe_price" in t else None,"expectancy":float(p.mean()),
-      "cvar":float(p[p<=q].mean()),"holding_time_sec":float((pd.to_datetime(t.exit_time,utc=True)-pd.to_datetime(t.entry_time,utc=True)).dt.total_seconds().mean()) if "entry_time" in t else None}
+      "cvar":float(p[p<=q].mean()),"cvar_basis":"CLOSED_BASKET_PNL_LOWER_5_PERCENT","holding_time_sec":float((pd.to_datetime(t.exit_time,utc=True)-pd.to_datetime(t.entry_time,utc=True)).dt.total_seconds().mean()) if "entry_time" in t else None}
     result.update(freq)
     return result
 
@@ -188,6 +188,18 @@ def finalize(run,out_dir):
     run["metrics"]["rf"]=ratio(run["metrics"]["net_pnl"],run["metrics"]["max_dd"]*run.get("initial_balance",1000.0),"rf")
     run["metrics"]["dd_source"]="MAX_OF_TICK_AUDIT_AND_SAMPLED_EQUITY"
     run["wfa"]=wfa(run["trades"],selection_provenance=run.get("selection_provenance"));run["oos"]=independent_oos(run);run["monte_carlo"]=mc(run["trades"])
+    if run.get("runtime_audit",{}).get("open_positions_at_end",0)>0:
+        run["monte_carlo"]["status"]="CENSORED_OPEN_BASKET"
+        run["monte_carlo"]["reason"]="closed_trade_bootstrap_cannot_model_terminal_unrealized_tail"
+    risk_mdd=run["metrics"].get("max_dd")
+    risk_net=run["metrics"].get("net_pnl")
+    run["strategy_quality"]={
+        "max_dd_threshold":0.20,
+        "mdd_under_limit":bool(risk_mdd is not None and math.isfinite(risk_mdd) and risk_mdd<=0.20),
+        "net_pnl_positive":bool(risk_net is not None and math.isfinite(risk_net) and risk_net>0),
+        "risk_decision":"RESEARCH_ONLY" if risk_mdd is None or risk_net is None else
+            ("REJECT" if risk_mdd>0.20 or risk_net<=0 else "PENDING_FULL_COST_AND_OOS"),
+        "separate_from_pipeline_evidence_decision":True}
     reasons=[]
     if "max_tick_dd" not in run.get("runtime_audit",{}):reasons.append("tick_dd_evidence_missing")
     if "last_tick_equity" not in run.get("runtime_audit",{}):reasons.append("terminal_mark_to_market_evidence_missing")

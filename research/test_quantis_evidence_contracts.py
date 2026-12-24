@@ -141,6 +141,35 @@ def test_source():
     assert len(source)==13022
     assert hashlib.sha256(source).hexdigest()=="54a0c8fa8c32f97c5b01886bb7b1da4264575d8c375b35f84d7d37eb85122081"
 
+
+def test_mt5_reconciliation_is_only_final_gate():
+    """Compiler phase must not depend on MT5; final completion must."""
+    import tempfile
+    from quantis_zero_new_defect_audit import inspect, SOURCE_SHA
+    with tempfile.TemporaryDirectory() as d:
+        root=Path(d)
+        (root/"final").mkdir()
+        record={"source_sha256":SOURCE_SHA,"strategy_ir_sha256":"ir",
+                "generated_strategy_sha256":"generated","conversion_fidelity":1.0,
+                "conversion_blockers":[],"trade_count":2,
+                "execution_assumptions":{"execution_equivalence_to_mt5":False}}
+        (root/"final/evaluation.json").write_text(json.dumps(record))
+        result=inspect(root)
+        assert result["stages"]["P4_MQL_SEMANTIC_COMPILER"]["status"]=="PASS"
+        assert result["stages"]["P9_FINAL_MT5_TRADE_RECONCILIATION"]["status"]=="FAIL"
+        assert result["completion"]=="INCOMPLETE"
+        # A self-declared boolean must not satisfy independent trade reconciliation.
+        record["execution_assumptions"]["execution_equivalence_to_mt5"]=True
+        (root/"final/evaluation.json").write_text(json.dumps(record))
+        assert inspect(root)["stages"]["P9_FINAL_MT5_TRADE_RECONCILIATION"]["status"]=="FAIL"
+        # An invalid reconciliation ledger is also rejected.
+        (root/"final/mt5_reconciliation.json").write_text(json.dumps({
+            "status":"VERIFIED","source_sha256":SOURCE_SHA,"generated_strategy_sha256":"generated",
+            "trade_count":2,"matched_trade_count":1,"unmatched_trades":[],
+            "out_of_tolerance_trades":[],"mt5_tester_report_sha256":"a",
+            "nautilus_trade_ledger_sha256":"b","comparison_spec_sha256":"c"}))
+        assert inspect(root)["stages"]["P9_FINAL_MT5_TRADE_RECONCILIATION"]["status"]=="FAIL"
+
 def test_hash_identity():
     import tempfile
     with tempfile.TemporaryDirectory() as d:
@@ -155,6 +184,7 @@ def test_hash_identity():
 if __name__=="__main__":
     test_source()
     test_hash_identity()
+    test_mt5_reconciliation_is_only_final_gate()
     test_evidence()
     test_exness_swap_rollover()
     test_mirror_holiday_attribution()

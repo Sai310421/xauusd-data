@@ -68,7 +68,7 @@ class GeneratedStrategy(Strategy):
         self.first_mult=float(p.get("Inp_FirstLotMult",1.0));self.close_positive=bool(p.get("Inp_CloseOnTotalPositive",True))
         self.max_loss_money=float(p.get("Inp_MaxLossMoney",0.0));self.max_loss_pct=float(p.get("Inp_MaxLossPct",0.0));self.capital=float(p.get("Inp_Capital",0.0)) or float(config.starting_balance)
         self.min_margin_level=float(p.get("Inp_MinMarginLevel",200.0));self.max_spread_pips=float(p.get("Inp_MaxSpreadPips",50.0))
-        self.balance=float(config.starting_balance);self.leverage=float(config.leverage);self.bars=[];self.equity_audit=[];self.equity_peak=self.balance;self.max_tick_dd=0.0;self.last_equity_minute=None;self.cur=None;self.last_bid=None;self.last_ask=None;self.audit={"ticks":0,"orders_submitted":0,"basket_closes":0,"fills":0,"orders_rejected":0,"orders_canceled":0};self.trade_audit=[];self._basket=None;self._closing=False;self._expected_entries=[];self._expected_exit=None
+        self.balance=float(config.starting_balance);self.leverage=float(config.leverage);self.bars=[];self.equity_audit=[];self.equity_peak=self.balance;self.max_tick_dd=0.0;self.last_equity_minute=None;self.cur=None;self.last_bid=None;self.last_ask=None;self.audit={"ticks":0,"orders_submitted":0,"basket_closes":0,"fills":0,"orders_rejected":0,"orders_canceled":0};self.trade_audit=[];self.entry_audit=[];self._basket=None;self._closing=False;self._expected_entries=[];self._expected_exit=None
     def on_start(self):
         self.instrument=self.cache.instrument(self.config.instrument_id)
         if self.instrument is None:raise RuntimeError("instrument_not_found")
@@ -102,6 +102,7 @@ class GeneratedStrategy(Strategy):
         if self._basket is None:self._basket={"entry_ts":ts,"entries":[],"mae":0.0,"mfe":0.0}
         expected=self._expected_entries.pop(0) if self._expected_entries else px
         self._basket["entries"].append({"price":px,"qty":qty,"ts":ts,"expected":expected})
+        self.entry_audit.append({"time":ts,"price":px,"qty_lots":qty,"qty_units":units})
     def on_order_rejected(self,event):
         self.audit["orders_rejected"]+=1
         self._expected_entries.clear()

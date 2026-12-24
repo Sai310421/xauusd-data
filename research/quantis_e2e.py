@@ -205,6 +205,7 @@ def finalize(run,out_dir):
     if execution.get("risk_engine_bypass") is True:reasons.append("broker_risk_engine_bypassed")
     if execution.get("high_margin_requirements_modelled") is False:reasons.append("exness_hmr_not_modelled")
     if execution.get("execution_equivalence_to_mt5") is False:reasons.append("mt5_trade_by_trade_parity_missing")
+    if run.get("synthetic_l1_size_quote_count",0)>0:reasons.append("synthetic_l1_quote_size_replacement")
     for blocker in run.get("raw_data_fidelity_blockers",[]):reasons.append("data_fidelity:"+str(blocker))
     if run.get("runtime_audit",{}).get("open_positions_at_end",0)>0:reasons.append("open_positions_at_end_unrealized")
     if run.get("runtime_audit",{}).get("orders_rejected",0)>0:reasons.append("order_rejections_present")

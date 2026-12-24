@@ -43,6 +43,20 @@ jobs:
           test "$(sha256sum bt_sources/GoldDipHarvest.mq5 | cut -d' ' -f1)" = "54a0c8fa8c32f97c5b01886bb7b1da4264575d8c375b35f84d7d37eb85122081"
           python research/quantis_compiler/quantis_compile.py bt_sources/GoldDipHarvest.mq5 --out results/quantis-gdh/mirror4/bundle
           python -m py_compile results/quantis-gdh/mirror4/bundle/generated_strategy.py
+      - name: Same-checkout QUANTIS regression and cryptographic evidence
+        run: |
+          python research/test_quantis_evidence_contracts.py
+          python - <<'PY'
+          import hashlib,json
+          from pathlib import Path
+          out=Path("results/quantis-gdh/mirror4")
+          test=Path("research/test_quantis_evidence_contracts.py")
+          source=Path("bt_sources/GoldDipHarvest.mq5")
+          record={"suite_result":"PASS",
+                  "test_source_sha256":hashlib.sha256(test.read_bytes()).hexdigest(),
+                  "source_sha256":hashlib.sha256(source.read_bytes()).hexdigest()}
+          (out/"fast_regression_pass.json").write_text(json.dumps(record,indent=2))
+          PY
       - name: Validate 4 catalog SHA, source pin and identify all unexplained gaps
         run: |
           mkdir -p results/quantis-gdh/mirror4
@@ -101,6 +115,25 @@ jobs:
           assert (d/"dashboard.png").is_file()
           assert x["raw_data_fidelity_blockers"],"Unverified mirror cannot receive PASS"
           print("RESEARCH_EVIDENCE_COMPLETE_BUT_NOT_ACCEPTANCE_PASS",x["evaluation"],flush=True)
+          PY
+      - name: Final Universal Zero-New-Defect Ralph audit (research HOLD expected)
+        run: |
+          set +e
+          python research/quantis_zero_new_defect_audit.py --root results/quantis-gdh/mirror4
+          verdict=$?
+          set -e
+          if [[ "$verdict" != "3" ]]; then
+            echo "Research run must remain INCOMPLETE until broker source parity and data certification"
+            exit 1
+          fi
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          p=Path("results/quantis-gdh/mirror4/ralph_final_audit.json")
+          audit=json.loads(p.read_text())
+          assert audit["completion"]=="INCOMPLETE"
+          assert audit["blocking_reasons"]
+          print("RALPH_EXTERNAL_FIDELITY_BLOCKERS_REPORTED",len(audit["blocking_reasons"]),flush=True)
           PY
       - uses: actions/upload-artifact@v4
         if: always()

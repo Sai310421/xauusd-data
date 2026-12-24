@@ -1,0 +1,47 @@
+name: QUANTIS 29-Hour Historical Holiday Reconciliation
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [bt_requests/quantis_holiday_reconcile.request]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  reconcile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: xauusd-mirror-v4-*
+          path: catalog
+          merge-multiple: false
+          run-id: 51480600848
+          github-token: ${{ github.token }}
+      - name: Source and verifier syntax check
+        run: python -m py_compile research/reconcile_mirror_holidays.py research/verify_master_catalog.py
+      - name: Audit catalog integrity and all 29 gaps
+        run: |
+          mkdir -p results/holiday
+          python research/verify_master_catalog.py --version 4 --source-run 51480600848 --root catalog --out results/holiday/catalog_evidence.json
+          python research/reconcile_mirror_holidays.py --manifest results/holiday/catalog_evidence.json --out results/holiday/holiday_reconciliation.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          d=json.loads(Path('results/holiday/holiday_reconciliation.json').read_text())
+          assert d['status']=='HOLIDAY_PERIODS_MATCH'
+          assert d['all_open_hours_reviewed']==29
+          assert not d['unexplained_open_hours']
+          assert not d['unexpected_quoted_holiday_hours']
+          assert d['confidence'].startswith('HOLIDAY_DATES_OFFICIAL')
+          print('HOLIDAY_ASSOCIATION_PASS_NOT_EXACT_HOURS_CERTIFIED',flush=True)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: quantis-29-hour-holiday-reconciliation
+          path: results/holiday
+          retention-days: 90
+          if-no-files-found: warn

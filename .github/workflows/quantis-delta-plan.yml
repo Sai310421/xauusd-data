@@ -1,0 +1,39 @@
+name: QUANTIS Raw BidAsk Incremental Master Plan
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [bt_requests/quantis_delta_plan.request]
+permissions: {contents: read}
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - name: Syntax plus pinned-source delta plan
+        run: |
+          python -m py_compile research/plan_raw_bidask_delta.py
+          python research/plan_raw_bidask_delta.py \
+            --index research/master_catalog_index_v4.json \
+            --pin 8d99af2b29bb6ad45a7f71501ef873fd38830b04 \
+            --out results/master_delta_plan.json
+          python - <<'PY'
+          import json
+          d=json.load(open("results/master_delta_plan.json"))
+          assert d["status"]=="PLAN_NEEDS_ARCHIVE_VERIFICATION"
+          assert d["previous_master_end_exclusive"]=="2026-07-03"
+          assert d["partition_count"]>0
+          assert d["overwrite_existing"] is False
+          assert all(p["days"]<=32 for p in d["partitions"])
+          print("NO_OVERWRITE_INCREMENTAL_MASTER_PLAN_VALID",d["partition_count"],flush=True)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: quantis-immutable-master-delta-plan
+          path: results/master_delta_plan.json
+          if-no-files-found: warn
+          retention-days: 90

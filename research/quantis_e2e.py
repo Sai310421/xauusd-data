@@ -45,7 +45,7 @@ def metrics(trades,equity,initial=1000.0,total_cost=0.0,entries=None):
                 "avg_lots":None,"daily_pnl":0.0,"weekly_pnl":0.0,"monthly_pnl":0.0,
                 "daily_return":None,"weekly_return":None,"monthly_return":None,
                 "green_months":0,"max_consecutive_losses":0,
-                "cost_pct":None,"cost_pct_basis":"TOTAL_COST_OVER_GROSS_PROFIT",
+                "cost_pct":None,"cost_pct_basis":"TOTAL_COST_OVER_POSITIVE_GROSS_PNL",
                 "mae_price":None,"mfe_price":None,"excursion_unit":None,
                 "expectancy":None,"cvar":None,"holding_time_sec":None}
         result.update(freq)

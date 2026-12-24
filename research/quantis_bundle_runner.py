@@ -85,6 +85,13 @@ def main():
   raise SystemExit("MARK_TO_MARKET_EQUITY_MISSING")
  # Downstream metrics require chronological mark-to-market equity, not close-only balance snapshots.
  out["equity"].sort(key=lambda x:int(x["time"]))
+ out["execution_assumptions"]={
+  "risk_engine_bypass":True,
+  "broker":"EXNESS_BROKER_CONFIGURATION_NOT_REPLAYED",
+  "margin_model":"NAUTILUS_SIM_HEDGING_LEVERAGE_2000_FIXED",
+  "high_margin_requirements_modelled":False,
+  "execution_equivalence_to_mt5":False,
+  "slippage":"SIMULATED_NOT_LIVE_BROKER_FILLS"}
  out["cost_model"]={"spread":"RAW_BIDASK_NATIVE","commission_per_lot_side":12.0,"slippage":"SIMULATED_FILL_MINUS_TRIGGER_TOUCH","swap":"0_ONLY_WHEN_NO_EXNESS_STANDARD_ROLLOVER;OTHERWISE_BLOCK","rebates_in_performance":False}
  # Conservative proxy only: broker rollover schedule is not registered. Any UTC-date-spanning basket is blocked rather than assuming zero swap.
  rollover_events=sorted(set(event for trade in trades for event in crossed_metal_rollovers(trade["entry_time"],trade["exit_time"])))

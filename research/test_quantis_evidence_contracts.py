@@ -8,6 +8,7 @@ from quantis_e2e import wfa,independent_oos,metrics,fill_entry_frequency
 from verify_master_catalog import tree_digest
 from exness_rollover import crossed_metal_rollovers
 from reconcile_mirror_holidays import reconcile,HOLIDAYS
+from quantis_full_e2e import _can_reuse
 
 def sha(x):
     return hashlib.sha256(json.dumps(x,sort_keys=True).encode()).hexdigest()
@@ -47,6 +48,26 @@ def test_evidence():
     payload["mode"]="CONTINUOUS_HISTORICAL_REPLAY"
     payload["status"]="BLOCKED_SWAP_SCHEDULE_REQUIRED"
     assert independent_oos(run)["status"]=="COST_INCOMPLETE"
+
+def test_checkpoint_contract():
+    import tempfile
+    with tempfile.TemporaryDirectory() as d:
+        root=Path(d)
+        bundle=root/"bundle";bundle.mkdir()
+        (bundle/"runtime_contract.json").write_text(json.dumps({"strategy_sha256":"abc"}))
+        market=root/"market";market.mkdir()
+        (market/"catalog_manifest.json").write_text(json.dumps({"catalog_sha256":"def"}))
+        out=root/"baseline.json"
+        base={"strategy_sha256":"abc","catalog_identity":["def"],"params":{},
+              "requested_interval_ns":{"start":None,"end":None},
+              "observed_utc_trading_days":95,"raw_event_count":2500000,
+              "engine_version":"1.230.0","status":"NAUTILUS_RAW_BIDASK_EXECUTED"}
+        out.write_text(json.dumps(base))
+        assert _can_reuse(out,bundle,[market],None,None,None,90) is not None
+        assert _can_reuse(out,bundle,[market],{"Inp_RsiBuyLevel":22},None,None,90) is None
+        assert _can_reuse(out,bundle,[market],None,3,4,1) is None
+        (market/"catalog_manifest.json").write_text(json.dumps({"catalog_sha256":"tampered"}))
+        assert _can_reuse(out,bundle,[market],None,None,None,90) is None
 
 def test_mirror_holiday_attribution():
     expected=[hour for notice in HOLIDAYS.values() for hour in notice["hours"]]
@@ -100,6 +121,7 @@ if __name__=="__main__":
     test_evidence()
     test_exness_swap_rollover()
     test_mirror_holiday_attribution()
+    test_checkpoint_contract()
     empty=metrics([],[{"time":1,"equity":1000.0},{"time":2,"equity":900.0}])
     assert empty["total_trades"]==0 and abs(empty["max_dd"]-0.1)<1e-12
     from datetime import datetime,timezone

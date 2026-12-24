@@ -53,7 +53,25 @@ def main():
         if best[0]==-1e100:raise RuntimeError("NO_VALID_WFA_CANDIDATE")
         v=run(bundle,a.catalog,out/f"wfa_validation_{i}.json",best[1],va0,va1,1)
         folds.append({"fold":i+1,"train":[tr0,tr1],"validation":[va0,va1],"selected_params":best[1],"train_net":best[0],"train_trades":best[2],"validation_net":score(v,a.research_mirror),"validation_trades":v.get("trade_count",0)})
-    oos_default=run(bundle,a.catalog,out/"oos_selected.json",folds[-1]["selected_params"],oos_cut,last+1,1)
+    # Path-dependent averaging-down baskets cannot be evaluated by starting OOS flat.
+    # Replay selected frozen parameters from the beginning; evaluate only AFTER the
+    # pre-registered cutoff, including any inventory inherited across the boundary.
+    oos_replay=run(bundle,a.catalog,out/"oos_selected_full_replay.json",
+                   folds[-1]["selected_params"],first,last+1,90)
+    prior=[x for x in oos_replay.get("equity",[]) if int(x["time"])<oos_cut]
+    if not prior:raise RuntimeError("OOS_INHERITED_EQUITY_AT_CUTOFF_MISSING")
+    equity_at_cut=float(prior[-1]["equity"])
+    terminal=oos_replay.get("runtime_audit",{}).get("last_tick_equity")
+    if terminal is None:raise RuntimeError("OOS_TERMINAL_MTM_MISSING")
+    oos_trades=[x for x in oos_replay["trades"] if int(x["exit_time"])>=oos_cut]
+    oos_record={"mode":"CONTINUOUS_HISTORICAL_REPLAY","net":float(terminal)-equity_at_cut,
+        "trades":len(oos_trades),"params":oos_replay.get("params"),
+        "status":oos_replay.get("status"),"covered_interval":oos_replay.get("covered_interval"),
+        "raw_event_count":oos_replay.get("raw_event_count"),
+        "strategy_sha256":oos_replay.get("strategy_sha256"),
+        "engine_version":oos_replay.get("engine_version"),
+        "oos_cut_ns":oos_cut,"equity_at_cut":equity_at_cut,
+        "terminal_equity":float(terminal),"inherited_state":True}
     provenance={"method":"EXPANDING_WINDOW_NAUTILUS_PARAMETER_SELECTION","candidate_count":len(candidates),"selected_params":folds[-1]["selected_params"],
       "train_windows":[x["train"] for x in folds],"validation_windows":[x["validation"] for x in folds],"fold_results":folds}
     provenance["evidence_sha256"]=hashlib.sha256(json.dumps(provenance,sort_keys=True).encode()).hexdigest()
@@ -76,7 +94,7 @@ def main():
     runrec.update({"initial_balance":1000.0,"source_sha256":sha(source),"strategy_ir_sha256":evidence["strategy_ir_sha256"],
       "generated_strategy_sha256":gsha,"conversion_fidelity":evidence["conversion_fidelity"],"conversion_blockers":evidence["conversion_blockers"],"observed_trading_days":baseline["observed_utc_trading_days"],
       "selection_provenance":provenance,"oos_lock_manifest":lock,"wfa_primary_engine":"NautilusTrader BacktestEngine",
-      "oos_primary_engine":"NautilusTrader BacktestEngine","oos_selected_result":{"net":score(oos_default,a.research_mirror),"trades":oos_default.get("trade_count",0),"params":oos_default.get("params"),"status":oos_default.get("status"),"covered_interval":oos_default.get("covered_interval"),"raw_event_count":oos_default.get("raw_event_count"),"strategy_sha256":oos_default.get("strategy_sha256"),"engine_version":oos_default.get("engine_version")}})
+      "oos_primary_engine":"NautilusTrader BacktestEngine","oos_selected_result":oos_record)
     result=finalize(runrec,out/"final")
     if a.research_mirror and result["evaluation"]["decision"]=="PASS":raise RuntimeError("RESEARCH_DATA_MUST_NOT_PASS")
     (out/"wfa_evidence.json").write_text(json.dumps({"provenance":provenance,"oos_lock":lock,"oos_selected":runrec["oos_selected_result"]},indent=2))

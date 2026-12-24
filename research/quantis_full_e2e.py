@@ -7,16 +7,42 @@ from quantis_e2e import finalize
 CANONICAL="54a0c8fa8c32f97c5b01886bb7b1da4264575d8c375b35f84d7d37eb85122081"
 
 def sha(p):return hashlib.sha256(Path(p).read_bytes()).hexdigest()
+def _can_reuse(out,bundle,catalogs,params,start,end,min_days):
+    if not Path(out).is_file():return None
+    try:
+        x=json.loads(Path(out).read_text())
+        c=json.loads((Path(bundle)/"runtime_contract.json").read_text())
+        expected=[json.loads((Path(root)/"catalog_manifest.json").read_text())["catalog_sha256"] for root in catalogs]
+        req=x.get("requested_interval_ns",{})
+        if (x.get("strategy_sha256")!=c.get("strategy_sha256")
+            or x.get("catalog_identity")!=expected
+            or x.get("params")!=(params or {})
+            or req.get("start")!=start or req.get("end")!=end
+            or x.get("observed_utc_trading_days",0)<min_days
+            or x.get("raw_event_count",0)<=0 or x.get("engine_version")!="1.230.0"
+            or x.get("status") not in ("NAUTILUS_RAW_BIDASK_EXECUTED","BLOCKED_SWAP_SCHEDULE_REQUIRED")):
+            return None
+        return x
+    except (ValueError,KeyError,TypeError,OSError):
+        return None
+
 def run(bundle,catalogs,out,params=None,start=None,end=None,min_days=1):
-    cmd=[sys.executable,str(Path(__file__).with_name("quantis_bundle_runner.py")),"--bundle",str(bundle),"--result",str(out),"--min-observed-days",str(min_days)]
-    for x in catalogs:cmd+=["--catalog",str(x)]
+    cache=_can_reuse(out,bundle,catalogs,params,start,end,min_days)
+    if cache is not None:
+        print(f"BT_CHECKPOINT_VERIFIED_REUSE {out} ticks={cache['raw_event_count']}",flush=True)
+        return cache
+    cmd=[sys.executable,str(Path(__file__).with_name("quantis_bundle_runner.py")),
+         "--bundle",str(bundle),"--result",str(out),"--min-observed-days",str(min_days)]
+    for root in catalogs:cmd+=["--catalog",str(root)]
     if params:cmd+=["--params-json",json.dumps(params,separators=(",",":"))]
     if start is not None:cmd+=["--start-ns",str(int(start))]
     if end is not None:cmd+=["--end-ns",str(int(end))]
     print(f"BT_START {out} params={params} start={start} end={end}",flush=True)
     subprocess.run(cmd,check=True,stdout=None)
-    print(f"BT_COMPLETE {out}",flush=True)
-    return json.loads(Path(out).read_text())
+    evidence=_can_reuse(out,bundle,catalogs,params,start,end,min_days)
+    if evidence is None:raise RuntimeError(f"BACKTEST_OUTPUT_EVIDENCE_INVALID:{out}")
+    print(f"BT_COMPLETE {out} ticks={evidence['raw_event_count']}",flush=True)
+    return evidence
 
 def score(x, research=False):
     t=x.get("trades",[])

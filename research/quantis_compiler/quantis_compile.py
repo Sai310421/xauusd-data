@@ -16,6 +16,9 @@ def main():
  out=Path(a.out);contract=write_bundle(ir,compiled["source"],out,a.symbol,a.timeframe,a.units_per_lot)
  evidence={"source_sha256":source_sha,"canonical_source_sha256":CANONICAL_SOURCE_SHA256 if compiled["profile"]=="GOLD_DIP_HARVEST_V1" else None,
   "strategy_ir_sha256":hashlib.sha256((out/"strategy_ir.json").read_bytes()).hexdigest(),"generated_strategy_sha256":contract["strategy_sha256"],
-  "compiler_profile":compiled["profile"],"conversion_fidelity":1.0,"conversion_blockers":[]}
+  "compiler_profile":compiled["profile"],"conversion_fidelity":None,
+  "conversion_status":"STRUCTURAL_COMPILATION_ONLY",
+  "conversion_blockers":["MT5_ORIGINAL_TRADE_BY_TRADE_EQUIVALENCE_NOT_TESTED",
+    "ACCOUNT_SPECIFIC_MQL_ORDER_MARGIN_AND_FILL_PARITY_NOT_PROVEN"]}
  (out/"compile_evidence.json").write_text(json.dumps(evidence,indent=2),encoding="utf-8");print(json.dumps(evidence,indent=2))
 if __name__=="__main__":main()

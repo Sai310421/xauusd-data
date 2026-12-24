@@ -3,3 +3,5 @@ Run corrected pinned 2026 XAUUSD mirror v4 full continuous-WFA/OOS Nautilus E2E,
 # final corrected resumeable 8-phase Ralph evidence, real fill stats, holiday audit, no broker/source parity false PASS, source 2026-12-24
 
 # immutable final: pre-selection OOS lock, continuous MarkToMarket grid state, verified fill frequency, data/SHA/compliance gates, test suite 51485697410 SUCCESS
+
+# supersede obsolete OOS contaminated run; one complete trace with pre-strategy OOS lock; 2026-12-24

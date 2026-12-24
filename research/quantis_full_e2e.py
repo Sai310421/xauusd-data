@@ -51,8 +51,23 @@ def main():
             x=run(bundle,a.catalog,out/f"wfa_train_{i}_{j}.json",p,tr0,tr1,1);scored.append((score(x,a.research_mirror),p,x.get("trade_count",0),x.get("status")))
         scored.sort(key=lambda z:z[0],reverse=True);best=scored[0]
         if best[0]==-1e100:raise RuntimeError("NO_VALID_WFA_CANDIDATE")
-        v=run(bundle,a.catalog,out/f"wfa_validation_{i}.json",best[1],va0,va1,1)
-        folds.append({"fold":i+1,"train":[tr0,tr1],"validation":[va0,va1],"selected_params":best[1],"train_net":best[0],"train_trades":best[2],"train_cost_status":best[3],"validation_net":score(v,a.research_mirror),"validation_trades":v.get("trade_count",0),"validation_cost_status":v.get("status")})
+        # WFA validation of a path-dependent grid must carry inventory from train
+        # through the validation segment. Cold-start OOS at va0 would overstate safety.
+        v=run(bundle,a.catalog,out/f"wfa_validation_continuous_{i}.json",best[1],tr0,va1,1)
+        previous=[pt for pt in v.get("equity",[]) if int(pt["time"])<va0]
+        if not previous:raise RuntimeError("WFA_VALIDATION_INHERITED_EQUITY_MISSING")
+        initial_val_equity=float(previous[-1]["equity"])
+        terminal_val_equity=v.get("runtime_audit",{}).get("last_tick_equity")
+        if terminal_val_equity is None:raise RuntimeError("WFA_VALIDATION_TERMINAL_EQUITY_MISSING")
+        val_net=float(terminal_val_equity)-initial_val_equity
+        val_trades=sum(1 for trade in v.get("trades",[]) if va0<=int(trade["exit_time"])<va1)
+        folds.append({"fold":i+1,"train":[tr0,tr1],"validation":[va0,va1],
+            "selected_params":best[1],"train_net":best[0],"train_trades":best[2],
+            "train_cost_status":best[3],"validation_net":val_net,
+            "validation_trades":val_trades,"validation_cost_status":v.get("status"),
+            "validation_mode":"CONTINUOUS_HISTORICAL_REPLAY",
+            "validation_initial_equity":initial_val_equity,
+            "validation_terminal_equity":float(terminal_val_equity)})
     # Path-dependent averaging-down baskets cannot be evaluated by starting OOS flat.
     # Replay selected frozen parameters from the beginning; evaluate only AFTER the
     # pre-registered cutoff, including any inventory inherited across the boundary.

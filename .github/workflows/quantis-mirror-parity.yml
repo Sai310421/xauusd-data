@@ -1,0 +1,31 @@
+name: QUANTIS Direct Dukascopy BI5 and Mirror Full Hour Parity
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [bt_requests/quantis_mirror_parity.request]
+permissions: {contents: read}
+jobs:
+  source-parity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - name: Syntax preflight
+        run: python -m py_compile research/audit_mirror_vs_bi5.py
+      - name: Full hour price time volume row-for-row comparison
+        run: |
+          python research/audit_mirror_vs_bi5.py \
+            --hour '2026-03-30T10:00:00' \
+            --hour '2026-04-01T14:00:00' \
+            --hour '2026-04-02T20:00:00' \
+            --out results/mirror-bi5-parity.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: quantis-mirror-direct-bi5-parity
+          path: results/mirror-bi5-parity.json
+          retention-days: 90
+          if-no-files-found: warn

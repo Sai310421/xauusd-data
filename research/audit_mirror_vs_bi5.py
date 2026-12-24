@@ -37,7 +37,7 @@ def fetch_mirror(hour):
     rows=[]
     with gzip.GzipFile(fileobj=io.BytesIO(data)) as src:
         for rec in csv.DictReader(io.TextIOWrapper(src,encoding="utf-8",newline="")):
-            if rec["timestamp"][:13]==hour[:13]:
+            if rec["timestamp"][:13]==hour.replace("T"," ")[:13]:
                 rows.append((rec["timestamp"],float(rec["ask"]),float(rec["bid"]),float(rec["ask_volume"]),float(rec["bid_volume"])))
     return rows,hashlib.sha256(data).hexdigest()
 def main():

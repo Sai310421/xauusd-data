@@ -1,0 +1,91 @@
+name: QUANTIS Pinned Raw Tick Mirror v4 Nautilus Catalog
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [bt_requests/quantis_mirror_v4.request]
+permissions: {contents: read}
+env:
+  NAUTILUS_VERSION: '1.230.0'
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: python -m pip install "nautilus_trader==${NAUTILUS_VERSION}" pandas numpy pyarrow
+      - name: Syntax and two-day real Nautilus conversion smoke
+        run: |
+          python -m py_compile research/build_raw_bidask_catalog_mirror.py research/verify_external_tick_mirror.py
+          python research/build_raw_bidask_catalog_mirror.py --start 2026-03-30 --days 2 --chunk b --catalog /tmp/quantis-mirror-two-days
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          m=json.loads(Path('/tmp/quantis-mirror-two-days/catalog_manifest.json').read_text())
+          assert m['ticks']==383496+419916,m['ticks']
+          assert m['quality_grade']=='ARCHIVE_VERIFIED',m['unverified_open_hours']
+          assert m['source_commit']=='8d99af2b29bb6ad45a7f71501ef873fd38830b04'
+          print('MIRROR_NAUTILUS_SMOKE_PASS',m['ticks'],flush=True)
+          PY
+  build:
+    needs: [smoke]
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        include:
+          - {name: a, start: '2026-02-25', days: 32}
+          - {name: b, start: '2026-03-29', days: 32}
+          - {name: c, start: '2026-04-30', days: 32}
+          - {name: d, start: '2026-06-01', days: 32}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: python -m pip install "nautilus_trader==${NAUTILUS_VERSION}" pandas numpy pyarrow
+      - name: Restore previously fully-verified mirror catalog
+        id: cache
+        uses: actions/cache/restore@v4
+        with:
+          path: catalog/xauusd-mirror-v4-${{ matrix.name }}
+          key: xauusd-mirror-20260225-90bd-v4-${{ matrix.name }}
+      - name: Build from pinned weekly QuoteTicks (not candles)
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          python research/build_raw_bidask_catalog_mirror.py \
+            --start "${{ matrix.start }}" --days "${{ matrix.days }}" \
+            --chunk "${{ matrix.name }}" --catalog "catalog/xauusd-mirror-v4-${{ matrix.name }}"
+      - name: Validate immutable provenance and intrafile hash
+        env:
+          PART: ${{ matrix.name }}
+        run: |
+          python - <<'PY'
+          import json,os
+          from pathlib import Path
+          from research.build_raw_bidask_catalog_duka import sha256_tree
+          root=Path('catalog')/('xauusd-mirror-v4-'+os.environ['PART'])
+          m=json.loads((root/'catalog_manifest.json').read_text())
+          assert m['status']=='COMPLETE' and m['data_kind']=='RAW_BIDASK'
+          assert m['ohlc_resample_used'] is False and m['deduplicate_used'] is False
+          assert m['source_commit']=='8d99af2b29bb6ad45a7f71501ef873fd38830b04'
+          assert m['catalog_sha256']==sha256_tree(root)
+          assert m['ticks']>1000 and m['utc_trading_days_present']>=20
+          assert len(m['stats']['XAUUSD']['hourly_coverage'])==768
+          print('MIRROR_CHUNK_PASS',os.environ['PART'],m['ticks'],'unverified_open_hours',len(m['unverified_open_hours']),flush=True)
+          PY
+      - name: Save verified mirror catalog
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: catalog/xauusd-mirror-v4-${{ matrix.name }}
+          key: xauusd-mirror-20260225-90bd-v4-${{ matrix.name }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: xauusd-mirror-v4-${{ matrix.name }}
+          path: catalog/xauusd-mirror-v4-${{ matrix.name }}
+          retention-days: 90
+          if-no-files-found: error

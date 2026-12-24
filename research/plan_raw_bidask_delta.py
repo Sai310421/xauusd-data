@@ -31,7 +31,12 @@ def plan(index:dict,status:dict,source_pin=PIN,days_per_chunk=32):
     while cursor<src_end:
         end=min(cursor+dt.timedelta(days=days_per_chunk),src_end)
         overlapping=[x for x in covered if x[0]<end and x[1]>cursor]
-        if not overlapping or min(x[0] for x in overlapping)>cursor or max(x[1] for x in overlapping)<end:
+        coverage=cursor
+        for begin,finish,_ in overlapping:
+            if finish<=coverage:continue
+            if begin>coverage:raise ValueError("ARCHIVE_INTERNAL_HOLE:"+str(coverage))
+            coverage=max(coverage,finish)
+        if not overlapping or coverage<end:
             raise ValueError("MISSING_ARCHIVE_COVERAGE")
         key=f"delta-{cursor:%Y%m%d}"
         chunks.append({"name":key,"start":cursor.isoformat(),"days":(end-cursor).days,

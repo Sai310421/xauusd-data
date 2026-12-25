@@ -12,6 +12,7 @@ on:
       - 'research/build_raw_bidask_catalog_duka.py'
       - 'research/verify_master_catalog.py'
       - 'research/test_quantis_evidence_contracts.py'
+      - '.github/workflows/quantis-fast-regression.yml'
       - 'bt_sources/GoldDipHarvest.mq5.b64'
 permissions: {contents: read}
 jobs:

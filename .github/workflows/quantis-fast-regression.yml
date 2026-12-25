@@ -2,8 +2,9 @@ name: QUANTIS Fast Regression Contract Gate
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, 'fix/quantis-final-reconciliation-20261224']
     paths:
+      - 'research/quantis_zero_new_defect_audit.py'
       - 'research/quantis_e2e.py'
       - 'research/quantis_full_e2e.py'
       - 'research/quantis_bundle_runner.py'
@@ -11,6 +12,7 @@ on:
       - 'research/build_raw_bidask_catalog_duka.py'
       - 'research/verify_master_catalog.py'
       - 'research/test_quantis_evidence_contracts.py'
+      - '.github/workflows/quantis-fast-regression.yml'
       - 'bt_sources/GoldDipHarvest.mq5.b64'
 permissions: {contents: read}
 jobs:
@@ -22,8 +24,8 @@ jobs:
       - uses: actions/setup-python@v5
         with: {python-version: '3.12'}
       - name: All Python syntax before any expensive job
-        run: python -m compileall -q research/quantis_compiler research/quantis_e2e.py research/quantis_full_e2e.py research/quantis_bundle_runner.py research/build_raw_bidask_catalog_duka.py research/verify_master_catalog.py research/test_quantis_evidence_contracts.py
+        run: python -m compileall -q research/quantis_compiler research/quantis_e2e.py research/quantis_full_e2e.py research/quantis_bundle_runner.py research/build_raw_bidask_catalog_duka.py research/verify_master_catalog.py research/test_quantis_evidence_contracts.py research/quantis_zero_new_defect_audit.py
       - name: Evidence-contract tests, tampering and exact source SHA
         run: |
-          python -m pip install numpy pandas
+          python -m pip install numpy pandas matplotlib
           python research/test_quantis_evidence_contracts.py

@@ -1,0 +1,46 @@
+name: QUANTIS Final Gate Order Regression
+on:
+  push:
+    branches:
+      - fix/quantis-final-reconciliation-20261224
+    paths:
+      - 'research/quantis_zero_new_defect_audit.py'
+      - 'research/test_quantis_evidence_contracts.py'
+      - '.github/workflows/quantis-final-gate-regression.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit-order:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Audit parser and final reconciliation order
+        run: |
+          python -m py_compile research/quantis_zero_new_defect_audit.py research/verify_master_catalog.py
+          PYTHONPATH=research python - <<'PY'
+          import json, tempfile
+          from pathlib import Path
+          from quantis_zero_new_defect_audit import inspect, SOURCE_SHA
+          with tempfile.TemporaryDirectory() as d:
+              root=Path(d); (root/'final').mkdir()
+              run={'source_sha256':SOURCE_SHA,'strategy_ir_sha256':'ir','generated_strategy_sha256':'g',
+                   'conversion_fidelity':1.0,'conversion_blockers':[], 'trade_count':2}
+              (root/'final/evaluation.json').write_text(json.dumps(run))
+              x=inspect(root)
+              assert x['stages']['P4_MQL_SEMANTIC_COMPILER']['status']=='PASS'
+              assert x['stages']['P9_FINAL_MT5_TRADE_RECONCILIATION']['status']=='FAIL'
+              assert x['completion']=='INCOMPLETE'
+              (root/'final/mt5_reconciliation.json').write_text(json.dumps({
+                  'status':'VERIFIED','source_sha256':SOURCE_SHA,'generated_strategy_sha256':'g',
+                  'trade_count':2,'matched_trade_count':1,'unmatched_trades':[],
+                  'out_of_tolerance_trades':[],'mt5_tester_report_sha256':'a',
+                  'nautilus_trade_ledger_sha256':'b','comparison_spec_sha256':'c'
+              }))
+              assert inspect(root)['stages']['P9_FINAL_MT5_TRADE_RECONCILIATION']['status']=='FAIL'
+          print('FINAL_GATE_ORDER_REGRESSION_PASS')
+          PY

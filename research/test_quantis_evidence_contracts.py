@@ -134,12 +134,74 @@ def test_exness_swap_rollover():
     else:
         raise AssertionError("reverse timestamp did not fail")
 
+def test_mt5_reconciliation_is_final_only():
+    import tempfile
+    from quantis_e2e import finalize
+    with tempfile.TemporaryDirectory() as d:
+        run={"symbol":"XAUUSD","trades":[],"entry_events":[],
+             "equity":[{"time":1771977600000000000,"equity":1000.0},
+                       {"time":1771977601000000000,"equity":1000.0}],
+             "execution_assumptions":{"execution_equivalence_to_mt5":False},
+             "runtime_audit":{"last_tick_equity":1000.0,"max_tick_dd":0.0}}
+        evaluated=finalize(run,d)
+        assert evaluated["mt5_reconciliation"]=={
+            "status":"DEFERRED_FINAL_ONLY","production_fidelity_approved":False}
+        assert "mt5_trade_by_trade_parity_missing" not in evaluated["evaluation"]["reasons"]
+        assert evaluated["evaluation"]["decision"]=="HOLD"
+
+
+def test_source_first_profile_requires_canonical_identity():
+    import tempfile
+    from unittest.mock import patch
+    compiler_dir=str(Path("research/quantis_compiler").resolve())
+    if compiler_dir not in sys.path:sys.path.insert(0,compiler_dir)
+    import source_pipeline as pipeline
+    with tempfile.TemporaryDirectory() as temp:
+        fake=Path(temp)/"tampered.mq5"
+        fake.write_text("void OnTick(){ trade.Buy(1); }",encoding="utf-8")
+        with patch.object(pipeline,"build_nautilus_strategy",
+                          return_value={"profile":"GOLD_DIP_HARVEST_V1","source":"# fixture"}):
+            result=pipeline.source_pipeline(str(fake),compile_runtime=True)
+        assert result["status"]=="RUNTIME_BLOCKED"
+        assert result["blocker"].startswith("CANONICAL_SOURCE_SHA_MISMATCH:")
+        assert result["runtime_contract"] is None
+
+
 def test_source():
     import base64
     p=Path("bt_sources/GoldDipHarvest.mq5.b64")
     source=base64.b64decode(p.read_text())
     assert len(source)==13022
     assert hashlib.sha256(source).hexdigest()=="54a0c8fa8c32f97c5b01886bb7b1da4264575d8c375b35f84d7d37eb85122081"
+
+
+def test_mt5_reconciliation_is_only_final_gate():
+    """Compiler phase must not depend on MT5; final completion must."""
+    import tempfile
+    from quantis_zero_new_defect_audit import inspect, SOURCE_SHA
+    with tempfile.TemporaryDirectory() as d:
+        root=Path(d)
+        (root/"final").mkdir()
+        record={"source_sha256":SOURCE_SHA,"strategy_ir_sha256":"ir",
+                "generated_strategy_sha256":"generated","conversion_fidelity":1.0,
+                "conversion_blockers":[],"trade_count":2,
+                "execution_assumptions":{"execution_equivalence_to_mt5":False}}
+        (root/"final/evaluation.json").write_text(json.dumps(record))
+        result=inspect(root)
+        assert result["stages"]["P4_MQL_SEMANTIC_COMPILER"]["status"]=="PASS"
+        assert result["stages"]["P9_FINAL_MT5_TRADE_RECONCILIATION"]["status"]=="FAIL"
+        assert result["completion"]=="INCOMPLETE"
+        # A self-declared boolean must not satisfy independent trade reconciliation.
+        record["execution_assumptions"]["execution_equivalence_to_mt5"]=True
+        (root/"final/evaluation.json").write_text(json.dumps(record))
+        assert inspect(root)["stages"]["P9_FINAL_MT5_TRADE_RECONCILIATION"]["status"]=="FAIL"
+        # An invalid reconciliation ledger is also rejected.
+        (root/"final/mt5_reconciliation.json").write_text(json.dumps({
+            "status":"VERIFIED","source_sha256":SOURCE_SHA,"generated_strategy_sha256":"generated",
+            "trade_count":2,"matched_trade_count":1,"unmatched_trades":[],
+            "out_of_tolerance_trades":[],"mt5_tester_report_sha256":"a",
+            "nautilus_trade_ledger_sha256":"b","comparison_spec_sha256":"c"}))
+        assert inspect(root)["stages"]["P9_FINAL_MT5_TRADE_RECONCILIATION"]["status"]=="FAIL"
 
 def test_hash_identity():
     import tempfile
@@ -153,14 +215,17 @@ def test_hash_identity():
         assert tree_digest(root)!=first
 
 if __name__=="__main__":
+    test_source_first_profile_requires_canonical_identity()
     test_source()
     test_hash_identity()
+    test_mt5_reconciliation_is_only_final_gate()
     test_evidence()
     test_exness_swap_rollover()
     test_mirror_holiday_attribution()
     test_checkpoint_contract()
     test_incremental_master_plan()
     test_no_oos_lookahead_and_final_selected_identity()
+    test_mt5_reconciliation_is_final_only()
     empty=metrics([],[{"time":1,"equity":1000.0},{"time":2,"equity":900.0}])
     assert empty["total_trades"]==0 and abs(empty["max_dd"]-0.1)<1e-12
     from datetime import datetime,timezone

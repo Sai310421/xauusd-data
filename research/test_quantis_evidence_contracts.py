@@ -150,6 +150,23 @@ def test_mt5_reconciliation_is_final_only():
         assert evaluated["evaluation"]["decision"]=="HOLD"
 
 
+def test_source_first_profile_requires_canonical_identity():
+    import tempfile
+    from unittest.mock import patch
+    compiler_dir=str(Path("research/quantis_compiler").resolve())
+    if compiler_dir not in sys.path:sys.path.insert(0,compiler_dir)
+    import source_pipeline as pipeline
+    with tempfile.TemporaryDirectory() as temp:
+        fake=Path(temp)/"tampered.mq5"
+        fake.write_text("void OnTick(){ trade.Buy(1); }",encoding="utf-8")
+        with patch.object(pipeline,"build_nautilus_strategy",
+                          return_value={"profile":"GOLD_DIP_HARVEST_V1","source":"# fixture"}):
+            result=pipeline.source_pipeline(str(fake),compile_runtime=True)
+        assert result["status"]=="RUNTIME_BLOCKED"
+        assert result["blocker"].startswith("CANONICAL_SOURCE_SHA_MISMATCH:")
+        assert result["runtime_contract"] is None
+
+
 def test_source():
     import base64
     p=Path("bt_sources/GoldDipHarvest.mq5.b64")
@@ -198,6 +215,7 @@ def test_hash_identity():
         assert tree_digest(root)!=first
 
 if __name__=="__main__":
+    test_source_first_profile_requires_canonical_identity()
     test_source()
     test_hash_identity()
     test_mt5_reconciliation_is_only_final_gate()

@@ -134,6 +134,22 @@ def test_exness_swap_rollover():
     else:
         raise AssertionError("reverse timestamp did not fail")
 
+def test_mt5_reconciliation_is_final_only():
+    import tempfile
+    from quantis_e2e import finalize
+    with tempfile.TemporaryDirectory() as d:
+        run={"symbol":"XAUUSD","trades":[],"entry_events":[],
+             "equity":[{"time":1771977600000000000,"equity":1000.0},
+                       {"time":1771977601000000000,"equity":1000.0}],
+             "execution_assumptions":{"execution_equivalence_to_mt5":False},
+             "runtime_audit":{"last_tick_equity":1000.0,"max_tick_dd":0.0}}
+        evaluated=finalize(run,d)
+        assert evaluated["mt5_reconciliation"]=={
+            "status":"DEFERRED_FINAL_ONLY","production_fidelity_approved":False}
+        assert "mt5_trade_by_trade_parity_missing" not in evaluated["evaluation"]["reasons"]
+        assert evaluated["evaluation"]["decision"]=="HOLD"
+
+
 def test_source():
     import base64
     p=Path("bt_sources/GoldDipHarvest.mq5.b64")
@@ -191,6 +207,7 @@ if __name__=="__main__":
     test_checkpoint_contract()
     test_incremental_master_plan()
     test_no_oos_lookahead_and_final_selected_identity()
+    test_mt5_reconciliation_is_final_only()
     empty=metrics([],[{"time":1,"equity":1000.0},{"time":2,"equity":900.0}])
     assert empty["total_trades"]==0 and abs(empty["max_dd"]-0.1)<1e-12
     from datetime import datetime,timezone

@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "scope": "all research strategies",
+  "routes": {
+    "edge_research": {
+      "kind": "OHLC",
+      "execution_approved": false
+    },
+    "tick_edge_research": {
+      "kind": "RAW_BIDASK"
+    },
+    "entry_validation": {
+      "kind": "RAW_BIDASK"
+    },
+    "execution_bt": {
+      "kind": "RAW_BIDASK"
+    },
+    "portfolio_bt": {
+      "kind": "RAW_BIDASK"
+    }
+  },
+  "raw_catalog_index": "research/master_catalog_index_v4.json",
+  "research_engine": "Sai310421/quantis-bt-env",
+  "ohlc_exporter": "Sai310421/xauusd-duka-feed/scripts/build_ohlc.py",
+  "fallback": false,
+  "cashback_included": false,
+  "require_source_hash": true,
+  "require_closed_bars": true,
+  "require_independent_oos": true,
+  "require_mt5_reconciliation": true
+}

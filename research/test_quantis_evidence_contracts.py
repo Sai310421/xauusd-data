@@ -167,6 +167,20 @@ def test_source_first_profile_requires_canonical_identity():
         assert result["runtime_contract"] is None
 
 
+def test_quantis_existing_four_chunk_runtime_workflow():
+    workflow=Path(".github/workflows/quantis-raw-bidask-runtime.yml").read_text()
+    assert "research/quantis_bundle_runner.py" in workflow
+    assert "research/verify_master_catalog.py --version 4" in workflow
+    assert "quantis-bt-env" in workflow
+    assert "source_run_id" in workflow and "catalog_builder_run_id" in workflow
+    assert "raw-bidask-duka-6sym-2026-07-27-30d-v2" not in workflow
+    assert "--min-observed-days 90" in workflow
+    assert all(f"catalog/xauusd-mirror-v4-{part}" in workflow for part in "abcd")
+    assert 'run["acceptance_status"]="HOLD"' in workflow
+    assert 'run["production_fidelity_approved"]=False' in workflow
+    assert "DEFERRED_TO_FINAL_STEP" in workflow
+
+
 def test_source():
     import base64
     p=Path("bt_sources/GoldDipHarvest.mq5.b64")
@@ -216,6 +230,7 @@ def test_hash_identity():
 
 if __name__=="__main__":
     test_source_first_profile_requires_canonical_identity()
+    test_quantis_existing_four_chunk_runtime_workflow()
     test_source()
     test_hash_identity()
     test_mt5_reconciliation_is_only_final_gate()

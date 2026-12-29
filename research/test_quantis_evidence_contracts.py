@@ -90,17 +90,36 @@ def test_checkpoint_contract():
     import tempfile
     with tempfile.TemporaryDirectory() as d:
         root=Path(d)
-        bundle=root/"bundle";bundle.mkdir()
-        (bundle/"runtime_contract.json").write_text(json.dumps({"strategy_sha256":"abc"}))
+        from test_quantis_bundle_integrity import fixture
+        from quantis_bundle_integrity import verify_bundle
+        bundle=fixture(root)
+        identity=verify_bundle(bundle)
         market=root/"market";market.mkdir()
         (market/"catalog_manifest.json").write_text(json.dumps({"catalog_sha256":"def"}))
         out=root/"baseline.json"
-        base={"strategy_sha256":"abc","catalog_identity":["def"],"params":{},
+        base={"strategy_sha256":identity["generated_strategy_sha256"],
+              "generated_strategy_sha256":identity["generated_strategy_sha256"],
+              "strategy_ir_sha256":identity["strategy_ir_sha256"],
+              "source_sha256":identity["source_sha256"],
+              "bundle_integrity_status":identity["status"],
+              "semantic_equivalence":identity["semantic_equivalence"],
+              "catalog_identity":["def"],"params":{},
               "requested_interval_ns":{"start":None,"end":None},
               "observed_utc_trading_days":95,"raw_event_count":2500000,
               "engine_version":"1.230.0","status":"NAUTILUS_RAW_BIDASK_EXECUTED"}
         out.write_text(json.dumps(base))
         assert _can_reuse(out,bundle,[market],None,None,None,90) is not None
+        # A valid runtime checkpoint may not survive source/IR provenance drift.
+        original=(bundle/"source_original.bin").read_bytes()
+        (bundle/"source_original.bin").write_bytes(b"modified source")
+        assert _can_reuse(out,bundle,[market],None,None,None,90) is None
+        (bundle/"source_original.bin").write_bytes(original)
+        assert _can_reuse(out,bundle,[market],None,None,None,90) is not None
+        altered=json.loads(out.read_text())
+        altered["strategy_ir_sha256"]="0"*64
+        out.write_text(json.dumps(altered))
+        assert _can_reuse(out,bundle,[market],None,None,None,90) is None
+        out.write_text(json.dumps(base))
         assert _can_reuse(out,bundle,[market],{"Inp_RsiBuyLevel":22},None,None,90) is None
         assert _can_reuse(out,bundle,[market],None,3,4,1) is None
         (market/"catalog_manifest.json").write_text(json.dumps({"catalog_sha256":"tampered"}))

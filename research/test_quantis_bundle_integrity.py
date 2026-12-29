@@ -13,7 +13,7 @@ def _sha(data: bytes) -> str:
 
 def fixture(root: Path) -> Path:
     b = root / "bundle"
-    b.mkdir()
+    b.mkdir(parents=True)
     source = 'void OnTick(){ trade.Buy(1); }'
     ir = {"raw_source": source, "source_type": "mql5", "schema_version": "0.4"}
     (b / "strategy_ir.json").write_text(json.dumps(ir), encoding="utf-8")

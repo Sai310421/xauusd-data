@@ -1,0 +1,53 @@
+name: QUANTIS Existing Nautilus Raw89 Dataset Preflight (NO BT)
+on:
+  workflow_dispatch:
+  push:
+    branches: ['fix/quantis-final-reconciliation-20261224']
+    paths:
+      - 'research/quantis_existing_raw89_preflight.py'
+      - '.github/workflows/quantis-existing-raw89-preflight.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  check-existing:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Check preflight source syntax
+        run: python -m py_compile research/verify_master_catalog.py research/quantis_existing_raw89_preflight.py
+      - name: Restore four already-built Nautilus artifacts, not re-download market data
+        uses: actions/download-artifact@v4
+        with:
+          pattern: xauusd-mirror-v4-*
+          path: catalog
+          merge-multiple: false
+          run-id: '51480600848'
+          github-token: ${{ github.token }}
+      - name: Validate existing catalog SHA and independently enumerate incomplete UTC dates
+        run: |
+          set -euo pipefail
+          python research/quantis_existing_raw89_preflight.py             --root catalog --run-id 51480600848 --min-days 89             --out results/quantis_existing_raw89_preflight.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          p=json.loads(Path("results/quantis_existing_raw89_preflight.json").read_text())
+          assert p["source_run"]==51480600848
+          assert p["required_days_policy"]==89
+          assert p["research_catalog_total_ticks"]==34997917
+          assert p["raw_catalog_source_digest_validated"] is True
+          assert p["is_formal_raw_bt_allowed"] is False
+          print("EXISTING_NAUTILUS_RAW_BIDASK_RESEARCH_PREFLIGHT_ONLY",flush=True)
+          PY
+      - name: Preserve evidence even on preflight failure
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: quantis-existing-raw89-preflight-${{ github.run_id }}
+          path: results/
+          if-no-files-found: warn
+          retention-days: 90

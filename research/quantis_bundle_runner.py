@@ -14,6 +14,7 @@ from nautilus_trader.model.currencies import USD
 from nautilus_trader.model.enums import AccountType,OmsType,BookType
 from nautilus_trader.persistence.catalog import ParquetDataCatalog
 from exness_rollover import crossed_metal_rollovers
+from quantis_bundle_integrity import verify_bundle
 def sha256(p):return hashlib.sha256(Path(p).read_bytes()).hexdigest()
 def num(x):return float(x.as_double()) if hasattr(x,"as_double") else float(x)
 def l1(xs):
@@ -23,7 +24,7 @@ def l1(xs):
   ts_event=t.ts_event,ts_init=t.ts_init) if num(t.bid_size)<=0 or num(t.ask_size)<=0 else t for t in xs]
 def main():
  ap=argparse.ArgumentParser();ap.add_argument("--bundle",required=True);ap.add_argument("--catalog",action="append",required=True);ap.add_argument("--result",required=True);ap.add_argument("--min-observed-days",type=int,default=90);ap.add_argument("--params-json",default="{}");ap.add_argument("--start-ns",type=int);ap.add_argument("--end-ns",type=int);a=ap.parse_args()
- b=Path(a.bundle);c=json.loads((b/"runtime_contract.json").read_text());sp=b/"generated_strategy.py"
+ b=Path(a.bundle);bundle_evidence=verify_bundle(b);c=json.loads((b/"runtime_contract.json").read_text());sp=b/"generated_strategy.py"
  if c.get("status")!="READY_FOR_RAW_BIDASK_RUNTIME" or c["data"].get("ohlc_fallback") is not False:raise SystemExit("CONTRACT_FAIL_CLOSED")
  if sha256(sp)!=c["strategy_sha256"]:raise SystemExit("STRATEGY_SHA_MISMATCH")
  # Read only metadata up front; all quote batches are bounded and replayed once.
@@ -78,7 +79,9 @@ def main():
  out={"status":"NAUTILUS_RAW_BIDASK_EXECUTED","engine":"NautilusTrader BacktestEngine","engine_version":importlib.metadata.version("nautilus_trader"),
   "symbol":c["symbol"],"timeframe":c["timeframe"],"raw_event_count":event_count,"synthetic_l1_size_quote_count":zero_size_quote_count,"observed_utc_trading_days":observed,"minimum_observed_days_required":a.min_observed_days,
   "requested_interval_ns":{"start":a.start_ns,"end":a.end_ns},
-  "strategy_sha256":c["strategy_sha256"],"catalog_identity":[x.get("catalog_sha256") for x in mans],
+  "source_sha256":bundle_evidence["source_sha256"],"strategy_ir_sha256":bundle_evidence["strategy_ir_sha256"],
+  "strategy_sha256":c["strategy_sha256"],"generated_strategy_sha256":bundle_evidence["generated_strategy_sha256"],
+  "semantic_equivalence":bundle_evidence["semantic_equivalence"],"bundle_integrity_status":bundle_evidence["status"],"catalog_identity":[x.get("catalog_sha256") for x in mans],
   "covered_interval":{"first_ts_ns":actual_first,"last_ts_ns":actual_last},
   "compiler_profile":c.get("compiler_profile"),"units_per_lot":float(upl),"params":params,"runtime_audit":getattr(strategy,"audit",{}),"trades":getattr(strategy,"trade_audit",[]),"entry_events":getattr(strategy,"entry_audit",[]),"equity":getattr(strategy,"equity_audit",[])}
  trades=out["trades"];out["order_count"]=out["runtime_audit"].get("orders_submitted",0);out["fill_count"]=out["runtime_audit"].get("fills",0);out["trade_count"]=len(trades)

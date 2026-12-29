@@ -12,6 +12,7 @@ from collections import defaultdict
 from pathlib import Path
 
 from verify_master_catalog import verify
+from quantis_holiday_hour_reconciliation import is_authoritatively_closed, POLICY_ID, PROVIDER_RULE, DATED_NOTICE
 
 VALID = {"MIRROR_QUOTE", "SCHEDULED_CLOSED"}
 PARTS = "abcd"
@@ -23,6 +24,7 @@ def report_catalog(root: Path, source_run: int, min_days: int = 89):
     verified = verify(root, version=4, source_run=source_run)
     days = defaultdict(lambda: {"hours": 0, "unverified": [], "raw_quotes": 0})
     unresolved = []
+    dated_holiday_closed_hours = []
     for part in PARTS:
         man = json.loads((root / f"xauusd-mirror-v4-{part}" / "catalog_manifest.json").read_text())
         hours = man["stats"]["XAUUSD"]["hourly_coverage"]
@@ -32,8 +34,11 @@ def report_catalog(root: Path, source_run: int, min_days: int = 89):
             entry["hours"] += 1
             status = h["status"]
             if status not in VALID:
-                entry["unverified"].append(h["hour"])
-                unresolved.append(h["hour"])
+                if is_authoritatively_closed(h["hour"], status=status, ticks=int(h["ticks"])):
+                    dated_holiday_closed_hours.append(h["hour"])
+                else:
+                    entry["unverified"].append(h["hour"])
+                    unresolved.append(h["hour"])
             if status == "MIRROR_QUOTE":
                 entry["raw_quotes"] += int(h["ticks"])
     complete_observed_days = [
@@ -58,6 +63,15 @@ def report_catalog(root: Path, source_run: int, min_days: int = 89):
         "complete_candidate_weekday_list": complete_weekdays,
         "fully_observed_utc_date_list": complete_observed_days,
         "unverified_hour_count": len(unresolved),
+        "provider_calendar_closed_hours": sorted(dated_holiday_closed_hours),
+        "provider_calendar_closed_hour_count": len(dated_holiday_closed_hours),
+        "calendar_reconciliation": {
+            "policy": POLICY_ID,
+            "provider_hours_url": PROVIDER_RULE,
+            "dated_notice_url": DATED_NOTICE,
+            "matching_rule": "XAU_US_HOLIDAY_SUMMER_17_21_UTC",
+            "raw_data_modified": False
+        },
         "unverified_hours": sorted(set(unresolved)),
         "required_days_policy": min_days,
         "date_count_reaches_target": len(complete_observed_days) >= min_days,

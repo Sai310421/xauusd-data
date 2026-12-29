@@ -51,9 +51,21 @@ def verify_bundle(root: str | Path) -> dict:
     raw = ir.get("raw_source")
     if not isinstance(raw, str) or not raw:
         raise BundleIntegrityError("BUNDLE_SOURCE_TEXT_MISSING")
-    actual_original = hashlib.sha256(raw.encode("utf-8")).hexdigest()
+    source_path = root / "source_original.bin"
+    try:
+        original_bytes = source_path.read_bytes()
+    except OSError as exc:
+        raise BundleIntegrityError("BUNDLE_ORIGINAL_SOURCE_MISSING") from exc
+    actual_original = hashlib.sha256(original_bytes).hexdigest()
     if evidence.get("source_sha256") != actual_original:
-        raise BundleIntegrityError("BUNDLE_SOURCE_IR_HASH_MISMATCH")
+        raise BundleIntegrityError("BUNDLE_ORIGINAL_SOURCE_HASH_MISMATCH")
+    # Python Path.read_text uses universal newlines; the parser also ignores
+    # undecodable bytes. Verify that the typed IR was built from these bytes,
+    # without equating normalized text bytes with the original file digest.
+    decoded = original_bytes.decode("utf-8", errors="ignore")
+    normalized = decoded.replace("\r\n", "\n").replace("\r", "\n")
+    if raw != normalized:
+        raise BundleIntegrityError("BUNDLE_SOURCE_IR_TEXT_MISMATCH")
     if contract.get("strategy_sha256") != expected["generated_strategy_sha256"]:
         raise BundleIntegrityError("BUNDLE_CONTRACT_STRATEGY_HASH_MISMATCH")
     if contract.get("compiler_profile") != evidence.get("compiler_profile"):

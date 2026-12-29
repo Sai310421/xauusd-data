@@ -16,6 +16,7 @@ def fixture(root: Path) -> Path:
     b.mkdir(parents=True)
     source = 'void OnTick(){ trade.Buy(1); }'
     ir = {"raw_source": source, "source_type": "mql5", "schema_version": "0.4"}
+    (b / "source_original.bin").write_bytes(source.encode("utf-8"))
     (b / "strategy_ir.json").write_text(json.dumps(ir), encoding="utf-8")
     (b / "generated_strategy.py").write_text("# synthetic generated fixture\n", encoding="utf-8")
     generated = _sha((b / "generated_strategy.py").read_bytes())
@@ -72,7 +73,7 @@ def test_valid_and_mutated_bundle():
         meta = json.loads((b / "compile_evidence.json").read_text())
         meta["strategy_ir_sha256"] = _sha((b / "strategy_ir.json").read_bytes())
         (b / "compile_evidence.json").write_text(json.dumps(meta))
-        _reject(b, "BUNDLE_SOURCE_IR_HASH_MISMATCH")
+        _reject(b, "BUNDLE_SOURCE_IR_TEXT_MISMATCH")
 
         b = fixture(Path(directory) / "case4")
         meta = json.loads((b / "compile_evidence.json").read_text())
@@ -80,6 +81,22 @@ def test_valid_and_mutated_bundle():
         meta["conversion_blockers"] = []
         (b / "compile_evidence.json").write_text(json.dumps(meta))
         _reject(b, "BUNDLE_SEMANTIC_PROVENANCE_INVALID")
+
+        b = fixture(Path(directory) / "case_crlf")
+        original=b"void OnTick(){\r\n trade.Buy(1);\r\n}"
+        (b / "source_original.bin").write_bytes(original)
+        data=json.loads((b / "strategy_ir.json").read_text())
+        data["raw_source"] = original.decode("utf-8").replace("\r\n", "\n")
+        (b / "strategy_ir.json").write_text(json.dumps(data))
+        evidence=json.loads((b / "compile_evidence.json").read_text())
+        evidence["source_sha256"]=_sha(original)
+        evidence["strategy_ir_sha256"]=_sha((b / "strategy_ir.json").read_bytes())
+        (b / "compile_evidence.json").write_text(json.dumps(evidence))
+        assert verify_bundle(b)["source_sha256"]==_sha(original)
+
+        b = fixture(Path(directory) / "case_original_tamper")
+        (b / "source_original.bin").write_bytes(b"void OnTick(){}")
+        _reject(b, "BUNDLE_ORIGINAL_SOURCE_HASH_MISMATCH")
 
         b = fixture(Path(directory) / "case5")
         contract = json.loads((b / "runtime_contract.json").read_text())

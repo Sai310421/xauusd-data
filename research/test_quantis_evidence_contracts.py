@@ -90,17 +90,36 @@ def test_checkpoint_contract():
     import tempfile
     with tempfile.TemporaryDirectory() as d:
         root=Path(d)
-        bundle=root/"bundle";bundle.mkdir()
-        (bundle/"runtime_contract.json").write_text(json.dumps({"strategy_sha256":"abc"}))
+        from test_quantis_bundle_integrity import fixture
+        from quantis_bundle_integrity import verify_bundle
+        bundle=fixture(root)
+        identity=verify_bundle(bundle)
         market=root/"market";market.mkdir()
         (market/"catalog_manifest.json").write_text(json.dumps({"catalog_sha256":"def"}))
         out=root/"baseline.json"
-        base={"strategy_sha256":"abc","catalog_identity":["def"],"params":{},
+        base={"strategy_sha256":identity["generated_strategy_sha256"],
+              "generated_strategy_sha256":identity["generated_strategy_sha256"],
+              "strategy_ir_sha256":identity["strategy_ir_sha256"],
+              "source_sha256":identity["source_sha256"],
+              "bundle_integrity_status":identity["status"],
+              "semantic_equivalence":identity["semantic_equivalence"],
+              "catalog_identity":["def"],"params":{},
               "requested_interval_ns":{"start":None,"end":None},
               "observed_utc_trading_days":95,"raw_event_count":2500000,
               "engine_version":"1.230.0","status":"NAUTILUS_RAW_BIDASK_EXECUTED"}
         out.write_text(json.dumps(base))
         assert _can_reuse(out,bundle,[market],None,None,None,90) is not None
+        # A valid runtime checkpoint may not survive source/IR provenance drift.
+        original=(bundle/"source_original.bin").read_bytes()
+        (bundle/"source_original.bin").write_bytes(b"modified source")
+        assert _can_reuse(out,bundle,[market],None,None,None,90) is None
+        (bundle/"source_original.bin").write_bytes(original)
+        assert _can_reuse(out,bundle,[market],None,None,None,90) is not None
+        altered=json.loads(out.read_text())
+        altered["strategy_ir_sha256"]="0"*64
+        out.write_text(json.dumps(altered))
+        assert _can_reuse(out,bundle,[market],None,None,None,90) is None
+        out.write_text(json.dumps(base))
         assert _can_reuse(out,bundle,[market],{"Inp_RsiBuyLevel":22},None,None,90) is None
         assert _can_reuse(out,bundle,[market],None,3,4,1) is None
         (market/"catalog_manifest.json").write_text(json.dumps({"catalog_sha256":"tampered"}))
@@ -134,12 +153,88 @@ def test_exness_swap_rollover():
     else:
         raise AssertionError("reverse timestamp did not fail")
 
+def test_mt5_reconciliation_is_final_only():
+    import tempfile
+    from quantis_e2e import finalize
+    with tempfile.TemporaryDirectory() as d:
+        run={"symbol":"XAUUSD","trades":[],"entry_events":[],
+             "equity":[{"time":1771977600000000000,"equity":1000.0},
+                       {"time":1771977601000000000,"equity":1000.0}],
+             "execution_assumptions":{"execution_equivalence_to_mt5":False},
+             "runtime_audit":{"last_tick_equity":1000.0,"max_tick_dd":0.0}}
+        evaluated=finalize(run,d)
+        assert evaluated["mt5_reconciliation"]=={
+            "status":"DEFERRED_FINAL_ONLY","production_fidelity_approved":False}
+        assert "mt5_trade_by_trade_parity_missing" not in evaluated["evaluation"]["reasons"]
+        assert evaluated["evaluation"]["decision"]=="HOLD"
+
+
+def test_source_first_profile_requires_canonical_identity():
+    import tempfile
+    from unittest.mock import patch
+    compiler_dir=str(Path("research/quantis_compiler").resolve())
+    if compiler_dir not in sys.path:sys.path.insert(0,compiler_dir)
+    import source_pipeline as pipeline
+    with tempfile.TemporaryDirectory() as temp:
+        fake=Path(temp)/"tampered.mq5"
+        fake.write_text("void OnTick(){ trade.Buy(1); }",encoding="utf-8")
+        with patch.object(pipeline,"build_nautilus_strategy",
+                          return_value={"profile":"GOLD_DIP_HARVEST_V1","source":"# fixture"}):
+            result=pipeline.source_pipeline(str(fake),compile_runtime=True)
+        assert result["status"]=="RUNTIME_BLOCKED"
+        assert result["blocker"].startswith("CANONICAL_SOURCE_SHA_MISMATCH:")
+        assert result["runtime_contract"] is None
+
+
+def test_quantis_existing_four_chunk_runtime_workflow():
+    workflow=Path(".github/workflows/quantis-raw-bidask-runtime.yml").read_text()
+    assert "research/quantis_bundle_runner.py" in workflow
+    assert "research/verify_master_catalog.py --version 4" in workflow
+    assert "quantis-bt-env" in workflow
+    assert "source_run_id" in workflow and "catalog_builder_run_id" in workflow
+    assert "raw-bidask-duka-6sym-2026-07-27-30d-v2" not in workflow
+    assert "--min-observed-days 90" in workflow
+    assert all(f"catalog/xauusd-mirror-v4-{part}" in workflow for part in "abcd")
+    assert 'run["acceptance_status"]="HOLD"' in workflow
+    assert 'run["production_fidelity_approved"]=False' in workflow
+    assert "DEFERRED_TO_FINAL_STEP" in workflow
+
+
 def test_source():
     import base64
     p=Path("bt_sources/GoldDipHarvest.mq5.b64")
     source=base64.b64decode(p.read_text())
     assert len(source)==13022
     assert hashlib.sha256(source).hexdigest()=="54a0c8fa8c32f97c5b01886bb7b1da4264575d8c375b35f84d7d37eb85122081"
+
+
+def test_mt5_reconciliation_is_only_final_gate():
+    """Compiler phase must not depend on MT5; final completion must."""
+    import tempfile
+    from quantis_zero_new_defect_audit import inspect, SOURCE_SHA
+    with tempfile.TemporaryDirectory() as d:
+        root=Path(d)
+        (root/"final").mkdir()
+        record={"source_sha256":SOURCE_SHA,"strategy_ir_sha256":"ir",
+                "generated_strategy_sha256":"generated","conversion_fidelity":1.0,
+                "conversion_blockers":[],"trade_count":2,
+                "execution_assumptions":{"execution_equivalence_to_mt5":False}}
+        (root/"final/evaluation.json").write_text(json.dumps(record))
+        result=inspect(root)
+        assert result["stages"]["P4_MQL_SEMANTIC_COMPILER"]["status"]=="PASS"
+        assert result["stages"]["P9_FINAL_MT5_TRADE_RECONCILIATION"]["status"]=="FAIL"
+        assert result["completion"]=="INCOMPLETE"
+        # A self-declared boolean must not satisfy independent trade reconciliation.
+        record["execution_assumptions"]["execution_equivalence_to_mt5"]=True
+        (root/"final/evaluation.json").write_text(json.dumps(record))
+        assert inspect(root)["stages"]["P9_FINAL_MT5_TRADE_RECONCILIATION"]["status"]=="FAIL"
+        # An invalid reconciliation ledger is also rejected.
+        (root/"final/mt5_reconciliation.json").write_text(json.dumps({
+            "status":"VERIFIED","source_sha256":SOURCE_SHA,"generated_strategy_sha256":"generated",
+            "trade_count":2,"matched_trade_count":1,"unmatched_trades":[],
+            "out_of_tolerance_trades":[],"mt5_tester_report_sha256":"a",
+            "nautilus_trade_ledger_sha256":"b","comparison_spec_sha256":"c"}))
+        assert inspect(root)["stages"]["P9_FINAL_MT5_TRADE_RECONCILIATION"]["status"]=="FAIL"
 
 def test_hash_identity():
     import tempfile
@@ -153,14 +248,18 @@ def test_hash_identity():
         assert tree_digest(root)!=first
 
 if __name__=="__main__":
+    test_source_first_profile_requires_canonical_identity()
+    test_quantis_existing_four_chunk_runtime_workflow()
     test_source()
     test_hash_identity()
+    test_mt5_reconciliation_is_only_final_gate()
     test_evidence()
     test_exness_swap_rollover()
     test_mirror_holiday_attribution()
     test_checkpoint_contract()
     test_incremental_master_plan()
     test_no_oos_lookahead_and_final_selected_identity()
+    test_mt5_reconciliation_is_final_only()
     empty=metrics([],[{"time":1,"equity":1000.0},{"time":2,"equity":900.0}])
     assert empty["total_trades"]==0 and abs(empty["max_dd"]-0.1)<1e-12
     from datetime import datetime,timezone

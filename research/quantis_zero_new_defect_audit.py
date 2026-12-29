@@ -36,10 +36,13 @@ def inspect(root:Path):
     phase("P3_NAUTILUS_STREAMING",bool(run) and run.get("raw_event_count",0)>=30_000_000 and
           "max_tick_dd" in audit and "last_tick_equity" in audit,
           "raw_quote_count/exact_tick_dd/terminal_mtm","missing_streamed_tick_execution_evidence")
-    phase("P4_MQL_SEMANTIC_PARITY",bool(run) and run.get("source_sha256")==SOURCE_SHA and
-          bool(run.get("conversion_fidelity")) and not run.get("conversion_blockers") and
-          run.get("execution_assumptions",{}).get("execution_equivalence_to_mt5") is True,
-          "MQL_source_SHA_and_MT5_trade_oracle","mt5_trade_by_trade_parity_missing")
+    # Compiler-stage evidence must NOT depend on external MT5 reconciliation.
+    # MT5 is the *last* acceptance operation, after all internal gates.
+    phase("P4_MQL_SEMANTIC_COMPILER",bool(run) and run.get("source_sha256")==SOURCE_SHA and
+          bool(run.get("strategy_ir_sha256")) and bool(run.get("generated_strategy_sha256")) and
+          bool(run.get("conversion_fidelity")) and not run.get("conversion_blockers"),
+          "source_and_IR_SHA;generated_strategy_SHA;compiler_blockers",
+          "internal_semantic_compiler_evidence_missing")
     fast=read("fast_regression_pass.json")
     test_path=Path("research/test_quantis_evidence_contracts.py")
     phase("P5_REGRESSION",bool(fast) and test_path.is_file() and
@@ -61,6 +64,22 @@ def inspect(root:Path):
           sha(dashboard)==run_dashboard.get("sha256") and
           (run.get("evaluation") or {}).get("decision")=="PASS" and not failures,
           "dashboard_SHA_and_evaluation_PASS","final_verified_goal_not_achieved")
+    # Final step: independently captured MT5 Strategy Tester trade-by-trade
+    # reconciliation. A mere boolean in execution_assumptions is insufficient.
+    mt5=read("final/mt5_reconciliation.json")
+    mt5_ok=(isinstance(mt5,dict) and bool(run) and mt5.get("status")=="VERIFIED" and
+            mt5.get("source_sha256")==run.get("source_sha256") and
+            mt5.get("generated_strategy_sha256")==run.get("generated_strategy_sha256") and
+            isinstance(mt5.get("trade_count"),int) and mt5["trade_count"]>0 and
+            mt5.get("trade_count")==run.get("trade_count") and
+            mt5.get("matched_trade_count")==mt5["trade_count"] and
+            mt5.get("unmatched_trades")==[] and mt5.get("out_of_tolerance_trades")==[] and
+            bool(mt5.get("mt5_tester_report_sha256")) and
+            bool(mt5.get("nautilus_trade_ledger_sha256")) and
+            bool(mt5.get("comparison_spec_sha256")))
+    phase("P9_FINAL_MT5_TRADE_RECONCILIATION",mt5_ok,
+          "final/mt5_reconciliation.json;independent_MT5_trade_ledger",
+          "final_mt5_trade_by_trade_comparison_missing_or_invalid")
     return {"protocol":"Universal Zero-New-Defect Ralph Protocol",
             "completion":"EVIDENCE_COMPLETE" if not failures else "INCOMPLETE",
             "new_defects_zero_verified":not failures,

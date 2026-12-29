@@ -2,7 +2,7 @@
 Phase 1 parses source; Phase 2 builds typed Strategy IR; Phase 3 compiles it for Nautilus.
 """
 from pathlib import Path
-import json
+import json,hashlib
 from mql_parser import parse_mql_file
 from ir_builder import build_strategy_ir
 from strategy_ir import StrategyIR
@@ -10,6 +10,7 @@ from pine_ir_builder import build_pine_strategy_ir
 from nautilus_adapter import build_nautilus_strategy
 from runtime_bridge import build_runtime_contract,RuntimeContractError
 from registered_data import resolve_registered
+from gold_dip_harvest_lowering import CANONICAL_SOURCE_SHA256
 
 def analyze_source(path:str)->StrategyIR:
     p=Path(path)
@@ -30,6 +31,10 @@ def source_pipeline(path:str,costs=None,validation=None,compile_runtime=False):
     if compile_runtime:
         try:
             compiled=build_nautilus_strategy(ir)
+            if compiled["profile"]=="GOLD_DIP_HARVEST_V1":
+                actual_sha=hashlib.sha256(Path(path).read_bytes()).hexdigest()
+                if actual_sha!=CANONICAL_SOURCE_SHA256:
+                    raise RuntimeContractError("CANONICAL_SOURCE_SHA_MISMATCH:"+actual_sha)
             runtime=build_runtime_contract(ir,compiled["source"])
             data=resolve_registered(runtime["symbol"],runtime["timeframe"])
         except Exception as e:

@@ -1,37 +1,60 @@
-name: QUANTIS Raw BidAsk Runtime
+name: QUANTIS Raw BidAsk Four-Chunk Research Runtime
 on:
   workflow_dispatch:
     inputs:
       bundle_artifact:
-        description: 'Artifact name containing generated_strategy.py, runtime_contract.json, strategy_ir.json'
+        description: "Artifact from quantis-bt-env source compilation"
         required: true
         type: string
       source_run_id:
-        description: 'quantis-bt-env workflow run id'
+        description: "quantis-bt-env source-bundle workflow run id"
+        required: true
+        type: string
+      catalog_builder_run_id:
+        description: "Existing successful xauusd-data mirror-v4 four-chunk builder run id"
         required: true
         type: string
 permissions:
   contents: read
   actions: read
 env:
-  NAUTILUS_VERSION: '1.230.0'
-  RAW_CATALOG: catalog/raw_bidask
-  RAW_CACHE_KEY: raw-bidask-duka-6sym-2026-07-27-30d-v2
+  NAUTILUS_VERSION: "1.230.0"
 jobs:
   quantis-runtime:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: {python-version: '3.12'}
-      - run: python -m pip install "nautilus_trader==${NAUTILUS_VERSION}" pandas numpy
-      - uses: actions/cache/restore@v4
+      - name: Install existing Nautilus runtime and catalog verification dependencies
+        run: python -m pip install "nautilus_trader==1.230.0" pandas numpy pyarrow
+      - name: Restore existing four-chunk XAUUSD research catalog artifacts
+        uses: actions/download-artifact@v4
         with:
-          path: catalog/raw_bidask
-          key: ${{ env.RAW_CACHE_KEY }}
-      - run: python research/raw_bidask_catalog_guard.py --catalog "$RAW_CATALOG" --symbols XAUUSD
-      - name: Download QUANTIS bundle
+          pattern: xauusd-mirror-v4-*
+          path: catalog
+          merge-multiple: false
+          run-id: ${{ inputs.catalog_builder_run_id }}
+          github-token: ${{ github.token }}
+      - name: Verify four raw quote catalog digests and research provenance
+        shell: bash
+        env:
+          SOURCE_CATALOG_RUN_ID: ${{ inputs.catalog_builder_run_id }}
+        run: |
+          set -euo pipefail
+          mkdir -p results/quantis
+          python research/verify_master_catalog.py --version 4 --source-run "$SOURCE_CATALOG_RUN_ID" --root catalog --out results/quantis/research_catalog_manifest.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          x=json.loads(Path("results/quantis/research_catalog_manifest.json").read_text())
+          assert x["schema_version"]==4
+          assert len(x["parts"])==4 and x["sum_utc_days_present"]>=90
+          assert x["total_ticks"]>0
+          print("RESEARCH_CATALOG_VERIFIED_FOR_DIAGNOSTICS_ONLY",x["total_ticks"],flush=True)
+          PY
+      - name: Download QUANTIS compiler bundle from existing source repository
         uses: actions/download-artifact@v4
         with:
           name: ${{ inputs.bundle_artifact }}
@@ -39,10 +62,39 @@ jobs:
           repository: Sai310421/quantis-bt-env
           run-id: ${{ inputs.source_run_id }}
           path: quantis_bundle
-      - name: Execute generated strategy on Raw BidAsk
-        run: python research/quantis_bundle_runner.py --bundle quantis_bundle --catalog "$RAW_CATALOG" --result results/quantis/runtime_result.json
-      - uses: actions/upload-artifact@v4
+      - name: Run existing Nautilus QuoteTick runner over all four chunks
+        shell: bash
+        run: |
+          set -euo pipefail
+          python research/quantis_bundle_runner.py \
+            --bundle quantis_bundle \
+            --catalog catalog/xauusd-mirror-v4-a \
+            --catalog catalog/xauusd-mirror-v4-b \
+            --catalog catalog/xauusd-mirror-v4-c \
+            --catalog catalog/xauusd-mirror-v4-d \
+            --result results/quantis/runtime_result.json \
+            --min-observed-days 90
+      - name: Pin research-only result; no production-fidelity approval
+        if: success()
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          source=Path("results/quantis/runtime_result.json")
+          run=json.loads(source.read_text())
+          run["catalog_fidelity_status"]="RESEARCH_NOT_CERTIFIED"
+          run["acceptance_status"]="HOLD"
+          run["production_fidelity_approved"]=False
+          run["external_mt5_reconciliation"]="DEFERRED_TO_FINAL_STEP"
+          source.write_text(json.dumps(run,indent=2))
+          assert run["raw_event_count"]>0 and run["observed_utc_trading_days"]>=90
+          print("QUANTIS_FOUR_CHUNK_RESEARCH_ONLY_HOLD",flush=True)
+          PY
+      - name: Save valid or partial diagnostic evidence
+        if: always()
+        uses: actions/upload-artifact@v4
         with:
-          name: quantis-runtime-${{ github.run_id }}
-          path: results/quantis/runtime_result.json
+          name: quantis-four-chunk-research-${{ github.run_id }}
+          path: results/quantis/
           retention-days: 90
+          if-no-files-found: warn

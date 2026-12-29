@@ -40,6 +40,11 @@ def report_catalog(root: Path, source_run: int, min_days: int = 89):
         day for day, x in sorted(days.items())
         if x["hours"] == 24 and not x["unverified"] and x["raw_quotes"] > 0
     ]
+    # Count UTC Monday-Friday candidates separately. Sunday partial sessions
+    # cannot be counted as an additional trading day without an authenticated
+    # market-session calendar. These remain preflight counts, not certification.
+    complete_weekdays = [day for day in complete_observed_days
+                         if dt.date.fromisoformat(day).weekday() < 5]
     # A UTC day with a quote is not automatically a broker trading *session*.
     # Distinct daily UTC dates are used only as a conservative diagnostic.
     result = {
@@ -49,11 +54,14 @@ def report_catalog(root: Path, source_run: int, min_days: int = 89):
         "research_catalog_total_ticks": verified["total_ticks"],
         "research_observed_utc_days": verified["sum_utc_days_present"],
         "fully_observed_utc_dates": len(complete_observed_days),
+        "complete_candidate_weekdays": len(complete_weekdays),
+        "complete_candidate_weekday_list": complete_weekdays,
         "fully_observed_utc_date_list": complete_observed_days,
         "unverified_hour_count": len(unresolved),
         "unverified_hours": sorted(set(unresolved)),
         "required_days_policy": min_days,
         "date_count_reaches_target": len(complete_observed_days) >= min_days,
+        "weekday_count_reaches_target": len(complete_weekdays) >= min_days,
         "certification": "NOT_CERTIFIED_PRIMARY_SOURCE_AND_MARKET_CALENDAR_REQUIRED",
         "is_formal_raw_bt_allowed": False,
         "production_fidelity_approved": False,
@@ -73,7 +81,7 @@ def main():
     result = report_catalog(args.root, args.run_id, args.min_days)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(result, indent=2) + "\n")
-    print(json.dumps({k: v for k, v in result.items() if k not in ("fully_observed_utc_date_list", "unverified_hours", "catalog_sha256")}, indent=2), flush=True)
+    print(json.dumps({k: v for k, v in result.items() if k not in ("fully_observed_utc_date_list", "complete_candidate_weekday_list", "unverified_hours", "catalog_sha256")}, indent=2), flush=True)
 
 
 if __name__ == "__main__":

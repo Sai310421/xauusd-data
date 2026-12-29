@@ -11,10 +11,17 @@ def _can_reuse(out,bundle,catalogs,params,start,end,min_days):
     if not Path(out).is_file():return None
     try:
         x=json.loads(Path(out).read_text())
+        from quantis_bundle_integrity import verify_bundle
+        provenance=verify_bundle(bundle)
         c=json.loads((Path(bundle)/"runtime_contract.json").read_text())
         expected=[json.loads((Path(root)/"catalog_manifest.json").read_text())["catalog_sha256"] for root in catalogs]
         req=x.get("requested_interval_ns",{})
-        if (x.get("strategy_sha256")!=c.get("strategy_sha256")
+        if (x.get("source_sha256")!=provenance["source_sha256"]
+            or x.get("strategy_ir_sha256")!=provenance["strategy_ir_sha256"]
+            or x.get("generated_strategy_sha256")!=provenance["generated_strategy_sha256"]
+            or x.get("bundle_integrity_status")!=provenance["status"]
+            or x.get("semantic_equivalence")!=provenance["semantic_equivalence"]
+            or x.get("strategy_sha256")!=c.get("strategy_sha256")
             or x.get("catalog_identity")!=expected
             or x.get("params")!=(params or {})
             or req.get("start")!=start or req.get("end")!=end

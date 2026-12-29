@@ -5,6 +5,8 @@ on:
     branches: ['fix/quantis-final-reconciliation-20261224']
     paths:
       - 'research/quantis_existing_raw89_preflight.py'
+      - 'research/quantis_holiday_hour_reconciliation.py'
+      - 'research/test_quantis_holiday_hour_reconciliation.py'
       - '.github/workflows/quantis-existing-raw89-preflight.yml'
 permissions:
   contents: read
@@ -19,7 +21,9 @@ jobs:
         with:
           python-version: '3.12'
       - name: Check preflight source syntax
-        run: python -m py_compile research/verify_master_catalog.py research/quantis_existing_raw89_preflight.py
+        run: |
+          python -m py_compile research/verify_master_catalog.py research/quantis_existing_raw89_preflight.py research/quantis_holiday_hour_reconciliation.py research/test_quantis_holiday_hour_reconciliation.py
+          python research/test_quantis_holiday_hour_reconciliation.py
       - name: Restore four already-built Nautilus artifacts, not re-download market data
         uses: actions/download-artifact@v4
         with:
@@ -39,6 +43,10 @@ jobs:
           assert p["source_run"]==51480600848
           assert p["required_days_policy"]==89
           assert p["research_catalog_total_ticks"]==34997917
+          assert p["complete_candidate_weekdays"]==89
+          assert p["provider_calendar_closed_hour_count"]==4
+          assert p["unverified_hour_count"]==25
+          assert p["weekday_count_reaches_target"] is True
           assert p["raw_catalog_source_digest_validated"] is True
           assert p["is_formal_raw_bt_allowed"] is False
           print("EXISTING_NAUTILUS_RAW_BIDASK_RESEARCH_PREFLIGHT_ONLY",flush=True)
